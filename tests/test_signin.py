@@ -358,7 +358,7 @@ async def test_typed_text_never_fills_a_sign_in_card(setup, llm, chat, accounts)
     agent, _, fake = setup
     fe = person(accounts)
     await start_sign_in(agent, llm, chat, fe)
-    await agent.inbound(fe, "2: hunter2")  # a message cancels the card: nothing is typed
+    await agent.inbound(fe, "2: hunter2", topic=agent.session(fe).topic)  # a message in its topic cancels the card
     await settle(agent)
     assert fake.contexts[-1].fields == {}
 

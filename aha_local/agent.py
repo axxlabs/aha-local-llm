@@ -320,15 +320,15 @@ class Agent:
             # A photo is never a command: it goes to the running task, or starts one (SPEC §6.5).
             self.session(account).photos.append(image)
             text = text or PHOTO_ONLY
-            self.approvals.cancel_for_message(account)
+            self._cancel_card(account, topic)
             await self._start(account, text, topic)
             return
         command = text.lower().rstrip(".!")
 
         if command in STOP_WORDS:
-            await self.stop(account)
+            await self.stop_topic(account, topic)
             return
-        self.approvals.cancel_for_message(account)
+        self._cancel_card(account, topic)
         if command == "help":
             await self.send(account, messages.HELP.format(source=self.config.source_url))
             return
@@ -365,6 +365,20 @@ class Agent:
         self._input()
         await self._yield_to_people(answering=account.address)
         await self.approvals.answer(account, approval_id, decision, values, note, always)
+
+    def _cancel_card(self, account: Account, topic: int) -> None:
+        """A message in the topic whose card is open cancels the card; one in another topic leaves it (SPEC §4.1)."""
+        if self.runs_in(account, topic):
+            self.approvals.cancel_for_message(account)
+
+    async def stop_topic(self, account: Account, topic: int) -> None:
+        """ "stop" typed in a topic stops that topic only: its run, or its message waiting to run."""
+        if self.runs_in(account, topic):
+            await self.stop(account)
+            return
+        live = self.session(account)
+        live.queue = [(n, t) for n, t in live.queue if n != topic]
+        await self.send(account, messages.NOTHING_TO_STOP)
 
     async def stop(self, account: Account, quiet: bool = False) -> None:
         """Cancel the running task. `quiet`: say nothing, and wait for it to wind down (Clear history, §3.8.1)."""

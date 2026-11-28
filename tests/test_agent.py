@@ -447,3 +447,22 @@ async def test_cache_hits_are_counted_by_kind_of_call(agent, llm, chat):
     await settle(agent)
     calls = {k: v["calls"] for k, v in agent.cache.summary().items()}
     assert calls == {"request first": 1, "request step": 1, "title": 1}
+
+
+async def test_a_message_in_another_topic_leaves_the_open_card_and_the_run(agent, llm, chat, accounts):
+    """Collapsing a topic in the app only changes the view (SPEC §4.1): a message or "stop" typed with every topic
+    collapsed starts a new topic and leaves the card waiting in the first one."""
+    llm.call("memory_add", text="Wife is vegetarian")
+    llm.answer("Noted.")
+    llm.answer("Hi.")
+    await say(agent, "my wife is vegetarian")
+    ask = await chat.next()
+    await say(agent, "stop", new=True)
+    assert chat.texts()[-1] == "Nothing is running."
+    await say(agent, "hello", new=True)
+    await asyncio.sleep(0.05)
+    assert agent.approvals._pending  # still waiting on the person
+    await agent.approval_reply(person(accounts), ask.card["id"], "approve")
+    await settle(agent)
+    assert chat.texts()[-2:] == ["Noted.", "Hi."]
+    assert "Wife is vegetarian" in str(person(accounts).load_context())
