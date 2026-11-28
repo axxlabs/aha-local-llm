@@ -117,7 +117,7 @@ async def test_every_change_shows_in_the_chat_even_the_ones_the_answer_leaves_ou
 
     background.register(agent.registry)
     wait = {"waiting_for": "Reply from Natalia", "prompt": "Check WhatsApp for Natalia's reply", "every_minutes": 30}
-    llm.call("topic_defer", done_when="it happened", **wait)
+    llm.call("create_scheduled_topic", done_when="it happened", **wait)
     llm.answer("I'll keep an eye out.")
     await say(agent, "wait for Natalia's reply", new=True)
     card = await chat.next()

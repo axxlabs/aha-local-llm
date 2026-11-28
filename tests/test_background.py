@@ -66,7 +66,7 @@ async def approve_next_card(agent, chat, account, decision: str = "approve"):
 async def test_deferring_needs_a_card_with_every_detail_and_schedules_this_topic(runner, agent, llm, chat, accounts):
     fe = person(accounts)
     llm.call(
-        "topic_defer",
+        "create_scheduled_topic",
         done_when="it happened",
         waiting_for="Reply from Sam about Saturday",
         prompt="Search the email for a reply from sam@example.com about Saturday.",
@@ -94,12 +94,12 @@ async def test_deferring_needs_a_card_with_every_detail_and_schedules_this_topic
 
 async def test_a_declined_or_too_frequent_deferral_schedules_nothing(runner, agent, llm, chat, accounts):
     fe = person(accounts)
-    llm.call("topic_defer", done_when="it happened", waiting_for="X", prompt="Check x", every_minutes=1)
+    llm.call("create_scheduled_topic", done_when="it happened", waiting_for="X", prompt="Check x", every_minutes=1)
     llm.answer("OK.")
     await agent.inbound(fe, "watch x every minute")
     await settle(agent)
     assert "at most every 5 minutes" in str(llm.requests[-1]["messages"][-1])
-    llm.call("topic_defer", done_when="it happened", waiting_for="X", prompt="Check x", every_minutes=5)
+    llm.call("create_scheduled_topic", done_when="it happened", waiting_for="X", prompt="Check x", every_minutes=5)
     llm.answer("OK.")
     await agent.inbound(fe, "every 5 then")
     await approve_next_card(agent, chat, fe, "decline")
@@ -262,7 +262,11 @@ async def test_the_persons_run_now_edit_and_stop(runner, agent, llm, chat, accou
 async def test_something_at_a_time_of_day_wakes_then_every_day(runner, agent, llm, chat, accounts):
     fe = person(accounts)
     llm.call(
-        "topic_defer", done_when=background.NEVER, waiting_for="Morning summary", prompt="Summarise email", at=["08:00"]
+        "create_scheduled_topic",
+        done_when=background.NEVER,
+        waiting_for="Morning summary",
+        prompt="Summarise email",
+        at=["08:00"],
     )
     llm.answer("Every morning at 08:00.")
     await agent.inbound(fe, "summarise my email every morning")
@@ -284,7 +288,7 @@ async def test_a_deferral_never_keeps_an_address_the_model_made_up(runner, agent
     sent = "https://parcel.example/t/AB123"
     for url in (guessed, sent):
         llm.call(
-            "topic_defer",
+            "create_scheduled_topic",
             done_when="it happened",
             waiting_for="Parcel",
             prompt=f"Open {url} and read the status.",

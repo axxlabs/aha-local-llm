@@ -2,13 +2,13 @@
 # Copyright (C) 2026 Axxlabs Limited
 """Topics that wait (SPEC §4.1): a topic sent to the background wakes up on its own, inside itself.
 
-When the work has to wait (a reply, a delivery, a page changing, a time), the model defers the topic it's working
-in (`topic_defer`, a card first): what it waits for, how each wakeup checks, how often (every so many minutes, at
-least 5, or at times of day) and what ends it (or never). The schedule is the topic's own (topics.json). Wakeups
-run only when the household is idle (nobody typed or answered a card for 5 minutes, no request running), one at a
-time, in the topic, with its turns in view, so whatever the person wrote there since is read. A wakeup ends with
-check_result: waiting (only its ✓ action lines show), notify (news; it goes on), needs_you (a question; the topic
-waits on the person, its wakeups paused until they answer), done or failed (the schedule ends).
+When the work has to wait (a reply, a delivery, a page changing, a time), the model schedules the topic it's working
+in (`create_scheduled_topic`, a card first): what it waits for, how each wakeup checks, how often (every so many
+minutes, at least 5, or at times of day) and what ends it (or never). The schedule is the topic's own (topics.json).
+Wakeups run only when the household is idle (nobody typed or answered a card for 5 minutes, no request running), one
+at a time, in the topic, with its turns in view, so whatever the person wrote there since is read. A wakeup ends
+with check_result: waiting (only its ✓ action lines show), notify (news; it goes on), needs_you (a question; the
+topic waits on the person, its wakeups paused until they answer), done or failed (the schedule ends).
 """
 
 from __future__ import annotations
@@ -261,7 +261,7 @@ def _validate(title, prompt, every, at, done_when):
 # ---- tools
 
 
-async def topic_defer(args: dict, ctx: ToolContext) -> ToolResult:
+async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
     n = ctx.task.topic
     if not n or topics.get(ctx.account, n) is None:
         return ToolResult("There's no topic to defer here.", error=True)
@@ -283,8 +283,8 @@ async def topic_defer(args: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(
             f"Not deferred: {', '.join(made_up)} isn't in anything you read in this request or the user sent, so you "
             "put it together yourself, and such addresses are usually wrong. Write the site's name instead (like "
-            "fedex.com) and how to find the page there (its tracking box, with the number), then call topic_defer "
-            "again.",
+            "fedex.com) and how to find the page there (its tracking box, with the number), then call "
+            "create_scheduled_topic again.",
             error=True,
         )
     # It goes on later on its own, without the person watching, so they approve it (SPEC §4.1).
@@ -366,7 +366,7 @@ async def check_result(args: dict, ctx: ToolContext) -> ToolResult:
 def register(reg: Registry) -> None:
     reg.add(
         Tool(
-            "topic_defer",
+            "create_scheduled_topic",
             "Send the topic you're working in to the background: the only way to do anything later. It wakes up "
             "on its own, in this topic, until what you wait for happens: a reply (an email, a WhatsApp message), a "
             "parcel's tracking, a page changing, tickets going on sale; or at a time of day, once or repeating "
@@ -399,7 +399,7 @@ def register(reg: Registry) -> None:
                     "e.g. ['08:00'] for every morning, ['18:00'] for every evening",
                 },
             ),
-            topic_defer,
+            create_scheduled_topic,
         )
     )
     reg.add(
