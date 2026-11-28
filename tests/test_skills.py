@@ -26,8 +26,8 @@ def test_every_skill_parses_and_is_listed_in_the_base_prompt():
 
 def test_the_model_file_loads_only_for_its_model(accounts):
     base, own = context.system_prompt("qwen3.6-35b"), context.system_prompt(THREE_BIT)
-    assert own.startswith(base) and "DD/MM/YYYY" in own and "never form an URL from memory" in own
-    assert "DD/MM/YYYY" not in base and "never form an URL from memory" not in base
+    assert own.startswith(base) and "DD/MM/YYYY" in own and "Never build a URL from memory" in own
+    assert "DD/MM/YYYY" not in base and "Never build a URL from memory" not in base
     a = context.build(
         person(accounts), [], "Europe/London", "Home", 131072, now=dt.datetime(2026, 11, 20), model=THREE_BIT
     )
