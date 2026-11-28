@@ -64,6 +64,7 @@ class AgentOut(Protocol):
     async def act(self, account: Account, text: str) -> None: ...  # one thing a request did, as it happens
     async def step(self, account: Account, event: dict) -> None: ...  # one of its records, as it happens
     async def typing(self, account: Account, on: bool, queued: bool = False, wake: bool = False) -> None: ...
+    async def waiting(self, account: Account, waits: list[dict]) -> None: ...  # topics waiting behind another
     async def card(self, account: Account, card: dict) -> None: ...
     async def state(self, account: Account, approval_id: str, state: str) -> None: ...
     async def text(self, account: Account, text: str) -> None: ...
@@ -348,6 +349,7 @@ class Agent:
                 live.inbox.append(text)  # the running task reads it; "typing…" already shows
             else:
                 live.queue.append((topic, text))  # another topic: it runs next (SPEC §4.1 "One run per topic")
+                await self._waiting_frame(account)
             return
         live.topic, live.wake = topic, False
         live.task = asyncio.create_task(self.run(account, text, topic))
@@ -384,7 +386,10 @@ class Agent:
         """Cancel the running task. `quiet`: say nothing, and wait for it to wind down (Clear history, §3.8.1)."""
         live = self.session(account)
         task = live.task
+        queued = bool(live.queue)
         live.reset()  # what was waiting for the task goes too: nothing of it reaches a later one
+        if queued:
+            await self._waiting_frame(account)
         if task is None:
             if not quiet:
                 await self.send(account, messages.NOTHING_TO_STOP)
@@ -470,6 +475,7 @@ class Agent:
             live.inbox = [t for n, t in live.queue if n == topic]
             live.queue = [(n, t) for n, t in live.queue if n != topic]
             live.topic = topic
+            await self._waiting_frame(account)
 
     async def _typing(self, account: Account) -> None:
         """While the task runs: whether sha is working, said every few seconds. The computer is the only source
@@ -482,6 +488,21 @@ class Agent:
         """Said off at the end of every run, a wakeup's too: harmless when it was never on."""
         typing.cancel()
         await self._typing_frame(account, False, wake=quiet)
+
+    def waits(self, account: Account) -> list[dict]:
+        """The topics whose message waits for another topic's run to end (SPEC §4.1 "One run per topic"): the app
+        says so in each, with the topic it's behind (waiting on the person's answer there, or still working)."""
+        live = self.sessions.get(account.address)
+        if live is None or live.task is None:
+            return []
+        seen = dict.fromkeys(n for n, _ in live.queue if n != live.topic)
+        return [{"topic": n, "behind": live.topic} for n in seen]
+
+    async def _waiting_frame(self, account: Account) -> None:
+        try:
+            await self.out.waiting(account, self.waits(account))
+        except Exception:
+            log.warning("couldn't send a waiting message")
 
     def queued(self, account: Account) -> bool:
         """Its task waits for the model while another person's runs (SPEC §3.3): the app says so."""

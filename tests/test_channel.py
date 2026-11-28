@@ -39,6 +39,9 @@ class FakeAgent:
     def runs_in(self, account, topic):
         return False
 
+    def waits(self, account):
+        return []
+
     async def warm(self):
         self.warmed = getattr(self, "warmed", 0) + 1
 

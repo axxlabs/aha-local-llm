@@ -5,7 +5,7 @@
 import asyncio
 from types import SimpleNamespace
 
-from aha_local import context, messages
+from aha_local import context, messages, topics
 from aha_local.tools.registry import Tool, ToolResult, params
 
 from .conftest import person, say, settle
@@ -462,7 +462,13 @@ async def test_a_message_in_another_topic_leaves_the_open_card_and_the_run(agent
     await say(agent, "hello", new=True)
     await asyncio.sleep(0.05)
     assert agent.approvals._pending  # still waiting on the person
+    first, second = (
+        sorted(e["n"] for e in topics.all_topics(person(accounts)))[0],
+        agent.session(person(accounts)).queue[0][0],
+    )
+    assert chat.waits[-1] == [{"topic": second, "behind": first}]  # the app says what it waits for
     await agent.approval_reply(person(accounts), ask.card["id"], "approve")
     await settle(agent)
     assert chat.texts()[-2:] == ["Noted.", "Hi."]
+    assert chat.waits[-1] == []  # its turn came
     assert "Wife is vegetarian" in str(person(accounts).load_context())

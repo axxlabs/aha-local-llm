@@ -142,6 +142,9 @@ class Chat:
     async def text(self, account, text) -> None:
         await self.message(account, text)
 
+    async def waiting(self, account, waits) -> None:
+        self.waits = [*getattr(self, "waits", []), waits]
+
     async def typing(self, account, on, queued=False, wake=False) -> None:
         if wake:  # a wakeup: only its topic's line shows it (SPEC §4.1)
             self.woke = [*getattr(self, "woke", []), on]

@@ -133,12 +133,16 @@
       "topic?",
       "wake?"
     ],
+    "waiting": [
+      "topics"
+    ],
     "sync": [
       "items",
       "last",
       "start",
       "working",
-      "topics?"
+      "topics?",
+      "waiting?"
     ],
     "history_start": [
       "start"

@@ -276,6 +276,10 @@ class Channel:
         frame = {"t": "typing", "on": on, **({"queued": True} if queued else {}), **({"topic": topic} if topic else {})}
         await self.to_devices(account, {**frame, **({"wake": True} if wake else {})})
 
+    async def waiting(self, account: Account, waits: list[dict]) -> None:
+        """The topics waiting behind another topic's run, each with the one it's behind (SPEC §4.1)."""
+        await self.to_devices(account, {"t": "waiting", "topics": waits})
+
     async def publish(self, account: Account, item: dict, notify: bool = False, live: dict | None = None) -> dict:
         """Number the item, keep it in the transcript, send it to every device of the account. `live`: what the
         devices get with it that the transcript doesn't keep (a title's part number)."""
@@ -481,8 +485,17 @@ class Channel:
         # Every topic's title and state, whatever the device keeps: a topic scheduled long ago still shows its strip
         # and its state icon (SPEC §4.1).
         known = [topics.for_app(e) for e in topics.all_topics(r.account)]
+        waits = self.agent.waits(r.account) if self.agent is not None else []
         await r.reply(
-            {"t": "sync", "items": items, "last": r.account.seq, "start": start, "working": working, "topics": known}
+            {
+                "t": "sync",
+                "items": items,
+                "last": r.account.seq,
+                "start": start,
+                "working": working,
+                "topics": known,
+                "waiting": waits,
+            }
         )
 
     async def _history(self, r: Request) -> None:
