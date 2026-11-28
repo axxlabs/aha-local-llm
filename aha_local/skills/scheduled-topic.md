@@ -1,10 +1,10 @@
 ---
-name: background-tasks
+name: scheduled-topic
 description: Reminders, things at a time, and waiting for something to happen (a reply, a parcel, a price).
 ---
 # Checking later, on its own
 
-create_scheduled_topic is the only way to do anything later: it sends the topic you're in to the background, and it wakes up in this same topic. Use it without asking first for reminders, things at a time or on repeat, and anything waiting on something else (a reply, tracking, a page changing, tickets going on sale, a price).
+create_scheduled_topic is the only way to do anything later: it sends the topic you're into the schedule system, and it wakes up in this same topic. Use it without asking first for reminders, things at a time or on repeat, and anything waiting on something else (a reply, tracking, a page changing, tickets going on sale, a price).
 
 - prompt: how to check and what to do, complete on its own: the site by name and how to find the page there, the names and codes, and what to do once it happens.
 - every_minutes or at: as often as it can change and matters.
