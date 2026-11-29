@@ -10,6 +10,7 @@ Each choice is a preset of `deploy/models.ini`, and `aha models` downloads them 
 | Qwen3.6 35B, 3-bit | `Qwen3.6-35B-A3B-UD-IQ3_XXS` (13.2 GB) + the same vision file | Being tried |
 | Gemma 4 26B | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL` (14.2 GB) + vision 1.2 GB | Being tried; Apache-2.0, 4B active |
 | Gemma 4 12B | `gemma-4-12B-it-qat-UD-Q4_K_XL` (6.7 GB) + vision 0.2 GB | Being tried; Apache-2.0 |
+| Qwen3.8 Flash Next | `Qwen3.8-Flash-Next-UD-IQ4_XS/` (95 GB, four parts) + vision 0.9 GB | Not in `aha models`: download by hand; ~6 tok/s here |
 
 Measured on the reference host (RTX 5080 16 GB, 125 GB RAM, Ryzen 7 5700X3D), llama.cpp with `--fit on` and a
 128k context:
