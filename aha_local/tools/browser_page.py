@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import mcp.types as mt
 
-from ..items import Image
+from ..items import IMAGE_TYPES, Image
 from ..policy.urls import site_of
 from . import human, signins
 from .page_view import for_model
@@ -58,7 +58,7 @@ def to_result(r: mt.CallToolResult) -> ToolResult:
     for c in r.content:
         if isinstance(c, mt.TextContent):
             texts.append(c.text)
-        elif isinstance(c, mt.ImageContent) and c.mimeType in ("image/png", "image/jpeg", "image/webp"):
+        elif isinstance(c, mt.ImageContent) and c.mimeType in IMAGE_TYPES:
             images.append(Image(mime=c.mimeType, b64=c.data))
     text = "\n".join(texts)
     status = http_status(text)
