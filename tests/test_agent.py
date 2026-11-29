@@ -436,6 +436,20 @@ async def test_stop_says_stopped_in_the_stopped_runs_topic_never_outside_one(age
     assert [(m.text, m.topic) for m in said] == [(messages.STOPPED, 7), (messages.NOTHING_TO_STOP, 7)]
 
 
+async def test_a_topic_says_how_full_its_latest_request_got(agent, llm, chat, accounts):
+    """SPEC §7.4 "Context used": the last model call's prompt tokens over the window, in percent, on the topic."""
+    from aha_local.llm import Reply
+
+    fe = person(accounts)
+    window = agent.config.context_tokens
+    llm.script.append(Reply("Hi.", prompt_tokens=window // 4))
+    await agent.inbound(fe, "hello", topic=topics.new(fe))
+    await settle(agent)
+    n = max(int(k) for k in topics.load(fe)["topics"])
+    assert topics.get(fe, n)["used"] == 25
+    assert topics.for_app(topics.get(fe, n))["used"] == 25
+
+
 async def test_the_topic_memory_is_asked_at_the_end_of_the_persons_cached_prompt(agent, llm, chat, accounts):
     """SPEC §3.2, §5.4: the task's prompt is already read in the person's slot; a prompt of its own re-reads it."""
     acct = person(accounts)
