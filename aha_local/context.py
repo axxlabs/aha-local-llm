@@ -5,7 +5,8 @@
 Layers, in this order:
   1. system prompt (static, byte-identical for every request and account) + tool definitions
   2. a <context> message: today's date, the person and their profile (approved facts)
-  3. the turns of the topic going on now: the person's messages and aha's final answers
+  3. the turns of the topic going on now: the person's messages and aha's final answers, each with its request's
+     details (thinking, tool calls, what it changed)
   4. the current task: its tool calls and results
 
 Older chat isn't in the context: each topic leaves its memory entry (SPEC §5.4), which the model finds with
@@ -13,8 +14,8 @@ conversation_search when it needs it, with the rest of the history (email, calen
 are always in view.
 
 llama.cpp reuses its work for the longest prefix shared with an earlier request, so everything that changes
-comes after everything that doesn't. The tool traffic of a task is dropped when the task ends; only the
-final answer stays, and the full traffic remains in the transcript file.
+comes after everything that doesn't. The tool results of a task are dropped when the task ends; its final answer
+stays, with its thinking and tool calls, and the full traffic remains in the transcript file.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import time
 from functools import cache
 from pathlib import Path
 
-from . import dates, topics
+from . import dates, markers, topics
 from .accounts import Account, turn_time
 from .tools import memory
 
@@ -69,12 +70,6 @@ def estimate(messages: list[dict]) -> int:
     return int(total)
 
 
-def days_ahead(now: dt.datetime, count: int = 14) -> str:
-    """The coming days with their weekdays, so "this Saturday" needs no date arithmetic (seen: the 29th taken for a
-    Saturday; it was a Sunday). Changes once a day, like the date above it."""
-    return ", ".join((now + dt.timedelta(days=i)).strftime("%a %d/%m/%Y") for i in range(1, count + 1))
-
-
 def context_block(account: Account, timezone: str, household: str, now: dt.datetime | None = None) -> str:
     now = now or dates.now(timezone)
     return (
@@ -83,7 +78,7 @@ def context_block(account: Account, timezone: str, household: str, now: dt.datet
         "<context>\n"
         f"You are talking with: {account.label} ({account.address.split(':', 1)[0]} chat). Household: {household}.\n"
         f"Today: {now.strftime('%d/%m/%Y')}, a {now.strftime('%A')} ({timezone}).\n"
-        f"The next 14 days: {days_ahead(now)}.\n\n"
+        "\n"
         "What you remember about them (each fact approved by them):\n"
         f"{memory.for_context(account)}\n\n"
         f"{active_topics(account)}"
@@ -136,20 +131,68 @@ def build(
         {"role": "user", "content": context_block(account, timezone, household, now)},
         {"role": "assistant", "content": "Understood."},
     ]
-    shown = [{"role": t["role"], "content": t["content"] + did_note(t.get("record"))} for t in turns]
+    shown = [{"role": t["role"], "content": t["content"] + details_note(t)} for t in turns]
     return head + shown + shorten_task(task, context_tokens * TASK_SHARE)
 
 
 MAX_RECORD = 40  # lines of a request's record kept: the latest
 
 
+STEP_CHARS = 2_000  # one step's thinking, words or arguments, in a later request's view of it
+DETAILS_CHARS = 16_000  # one request's details, the newest steps kept
+
+
 def did_note(record: object) -> str:
-    """What an earlier request changed, after its answer (SPEC §4 "What a request did"). A later request sees only
-    the messages, not the tool calls: without this, a fact saved in a request that then ran out of steps looked
-    still to do, and was asked twice more (2026-11-26)."""
+    """What an earlier request changed, after its answer (SPEC §4 "What a request did"): a turn kept before its
+    steps were (2026-11-29). Without it, a fact saved in a request that then ran out of steps looked still to do,
+    and was asked twice more (2026-11-26)."""
     if not isinstance(record, list) or not record:
         return ""
     return "\n\n[sha's record of what this request did:\n" + "\n".join(f"- {d}" for d in record) + "]"
+
+
+def _cut(text: object) -> str:
+    text = str(text or "").strip()
+    return text if len(text) <= STEP_CHARS else text[:STEP_CHARS] + " …(cut)"
+
+
+def step_lines(step: dict) -> list[str]:
+    """One step of a request, as a later request reads it: a model call (its thinking, words and calls) or a tool
+    call's outcome (an error, what it changed). Tool results aren't kept (SPEC §4 "Request details")."""
+    if step.get("kind") == "model":
+        lines = [f"- thought: {_cut(step['reasoning'])}"] if step.get("reasoning") else []
+        if step.get("text") and step.get("calls"):  # a final call's words are the answer itself
+            lines.append(f"- wrote: {_cut(step['text'])}")
+        lines += [f"- called {c.get('name', '?')} {_cut(c.get('args'))}" for c in step.get("calls") or []]
+        return lines
+    if step.get("kind") == "tool":
+        lines = [f"  {step.get('name', '?')} failed: {_cut(step['error'])}"] if step.get("error") else []
+        return lines + [f"  did: {d}" for d in step.get("did") or []]
+    if step.get("kind") == "check":
+        return [f"- sha sent the draft back ({step.get('name', '')})"]
+    return []
+
+
+def details_note(turn: dict) -> str:
+    """An earlier request's details, after its answer (SPEC §4 "Request details"): its steps in order, thinking and
+    tool calls, what it changed. Without them an answer has no trace of where it came from: asked "how did you
+    find that out?" about a date found in an email, the model said it had made it up (2026-11-29)."""
+    steps = turn.get("steps")
+    if not isinstance(steps, list) or not steps:
+        return did_note(turn.get("record"))
+    groups = [step_lines(s) for s in steps if isinstance(s, dict)]
+    groups = [g for g in groups if g]
+    kept, size = [], 0
+    for g in reversed(groups):
+        size += sum(len(line) + 1 for line in g)
+        if kept and size > DETAILS_CHARS:
+            break
+        kept.insert(0, g)
+    head = [f"- ({len(groups) - len(kept)} earlier steps not shown)"] if len(kept) < len(groups) else []
+    body = "\n".join(head + [line for g in kept for line in g])
+    if not body:
+        return did_note(turn.get("record"))
+    return "\n\n[sha's record of this request:\n" + markers.neutralise(body) + "]"
 
 
 def shorten_task(task: list[dict], budget: float) -> list[dict]:
@@ -183,9 +226,17 @@ def strip(m: dict) -> dict:
 KEEP_TURNS = 30 * 86400  # a quiet topic's turns are kept this long; an active one's (scheduled, waiting) always
 
 
-def record_turn(account: Account, topic: int, user_text: str, answer: str, record: list[str] | None = None) -> dict:
-    """One exchange in topic `topic`. `record`: what the request changed (SPEC §4 "What a request did"), shown with
-    the answer to later requests in the topic."""
+def record_turn(
+    account: Account,
+    topic: int,
+    user_text: str,
+    answer: str,
+    record: list[str] | None = None,
+    steps: list[dict] | None = None,
+) -> dict:
+    """One exchange in topic `topic`. `record`: what the request changed (SPEC §4 "What a request did"); `steps`:
+    its model calls and tool calls (§4 "Request details"); both shown with the answer to later requests in the
+    topic."""
     conv = account.load_context()
     now = time.time()
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -199,6 +250,7 @@ def record_turn(account: Account, topic: int, user_text: str, answer: str, recor
                 "t": now,
                 "topic": topic,
                 **({"record": record[-MAX_RECORD:]} if record else {}),
+                **({"steps": steps} if steps else {}),
             },
         ]
     )

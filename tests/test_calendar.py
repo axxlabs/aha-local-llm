@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 from urllib.parse import quote
 
 import httpx
@@ -240,19 +241,23 @@ async def test_an_event_in_another_calendar_is_found_and_moved_not_copied(cal, t
     missing = await calendar.calendar_update({"id": "nosuchevent"}, ctx_for(fe, config))
     assert missing.error and "don't add a new one" in missing.text
     listed = await call("calendar_list", {"start": "2026-11-27", "calendar": "Family"}, ctx_for(fe, config))
-    assert "School play: 2026-11-27" in listed.text  # no weekday: the model never writes one (the app shows it)
+    assert "School play: 2026-11-27" in listed.text
 
 
-def test_the_context_lists_the_coming_days_with_their_weekdays():
+def test_the_context_gives_today_with_its_weekday_and_no_list_of_days(tmp_path):
+    """The model works out other days itself (SPEC §3.5 "Dates", 2026-11-29)."""
     import datetime as dt
     from zoneinfo import ZoneInfo
 
     from aha_local import context
+    from aha_local.accounts import Accounts
+    from aha_local.vault import Vault
 
+    acct = Accounts(Vault(tmp_path, os.urandom(32))).create("Fe")
     now = dt.datetime(2026, 11, 24, 15, 0, tzinfo=ZoneInfo("Europe/London"))  # a Tuesday
-    days = context.days_ahead(now)
-    assert days.startswith("Wed 25/11/2026, Thu 26/11/2026, Fri 27/11/2026, Sat 28/11/2026, Sun 29/11/2026")
-    assert days.count(",") == 13
+    block = context.context_block(acct, "Europe/London", "Home", now)
+    assert "Today: 24/11/2026, a Tuesday (Europe/London)." in block
+    assert "next 14 days" not in block and "Wed 25/11/2026" not in block
 
 
 async def test_every_event_aha_creates_is_signed_in_its_notes(cal, two, config):  # noqa: F811

@@ -43,7 +43,7 @@ async def test_a_fact_saved_before_the_request_stopped_is_known_to_the_next(agen
     await settle(agent)
     stopped = earlier_answers(llm)[-1]
     assert stopped.startswith(messages.STOPPED)
-    assert f"- memory_add: Saved [{saved['id']}]: Checks order history before adding to the basket" in stopped
+    assert f"  did: Saved [{saved['id']}]: Checks order history before adding to the basket" in stopped
     assert "Carry on" not in stopped  # the advice to the model isn't part of what it did
 
 
@@ -64,7 +64,9 @@ async def test_what_was_declined_or_only_read_is_not_in_the_record(agent, llm, c
     llm.answer("Hi.")
     await say(agent, "hi")
     await settle(agent)
-    assert "record" not in earlier_answers(llm)[-1]
+    shown = earlier_answers(llm)[-1]
+    assert "did:" not in shown  # nothing changed; its calls are in its details (SPEC §4 "Request details")
+    assert "- called look {}" in shown and "a page" not in shown  # the read is there, its result isn't
 
 
 async def test_a_record_line_hides_what_was_typed_on_a_sign_in_card(agent, llm, chat, accounts):

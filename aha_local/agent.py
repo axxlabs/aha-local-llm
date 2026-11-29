@@ -528,6 +528,7 @@ class Agent:
         sent_before = self.session(account).sent
         quiet = job is not None  # a wakeup: no "working…", no Details line; its ✓ lines and cards still show
         record: list[str] = []  # what it changed, kept with its answer (SPEC §4 "What a request did")
+        steps: list[dict] = []  # its thinking and tool calls, kept with its answer too (SPEC §4 "Request details")
         report: dict = {}  # a background check's check_result: {"outcome", "message"} (SPEC §3.4)
         typing = asyncio.create_task(self._typing_frame(account, True, wake=True) if quiet else self._typing(account))
         # The model is this person's for the whole task, its title and summary included: its cache stays theirs
@@ -545,13 +546,14 @@ class Agent:
                     record,
                     report if job else None,
                     topic,
+                    steps,
                 )
             except asyncio.CancelledError:
                 account.transcript({"kind": "stopped"})
                 if job:
                     job.interrupted(account)
                 else:  # what it did before it stopped stays known (seen: a saved fact saved twice more)
-                    context.record_turn(account, topic, text, messages.STOPPED, record=record)
+                    context.record_turn(account, topic, text, messages.STOPPED, record=record, steps=steps)
                 await self._stop_typing(account, typing, quiet)
                 if record and not job:  # its Details line comes after "Stopped."
                     with contextlib.suppress(Exception):
@@ -585,7 +587,7 @@ class Agent:
                 run = "" if quiet else TASK.get() or ""
                 await self.send(account, answer, run=run)
             account.transcript({"kind": "answer", "text": answer, **({"ended": ended} if ended else {})})
-            context.record_turn(account, topic, asked, answer, record)
+            context.record_turn(account, topic, asked, answer, record, steps)
             # The task's last request, still cached in the person's slot: the topic's title and memory entry are
             # asked at its end, so they cost only their own words (SPEC §3.2 "Cache slots", §5.4, §7.4).
             prompt, self.session(account).last_prompt = self.session(account).last_prompt, None
@@ -637,13 +639,15 @@ class Agent:
         record: list[str] | None = None,
         report: dict | None = None,
         topic: int = 0,
+        steps: list[dict] | None = None,
     ) -> tuple[str, str]:
         """Returns the answer and everything the person said during the task.
         `quiet` (a wakeup): no Details line, and the person's messages wait for a run of their own. `job`: the
         wakeup's topic schedule. `record`: filled with what it changes, one line each (SPEC §4 "What a request
         did"), kept by the caller even if it stops. `report`: a wakeup's, filled by its check_result call. `topic`:
         the topic it works in: its turns are in view, and what its cards were allowed "always" carries over
-        (SPEC §4.1, §5.3)."""
+        (SPEC §4.1, §5.3). `steps`: filled with its model calls and tool calls, as later requests in the topic see
+        them (SPEC §4 "Request details")."""
 
         task: list[dict] = [{"role": "user", "content": text}]
 
@@ -682,6 +686,8 @@ class Agent:
             nonlocal steps_shown
             entry = redacted(entry, ctx.task.secrets)
             account.transcript(entry)
+            if steps is not None and (step := turn_step(entry)):
+                steps.append(step)
             if quiet:
                 return
             if not steps_shown:
@@ -810,6 +816,24 @@ class Agent:
             if report:  # the check said what it found: it's over (SPEC §3.4)
                 return report.get("message", ""), text
         return out_of_steps(ctx.task.record), text
+
+
+def turn_step(entry: dict) -> dict | None:
+    """A transcript record of the task, as its turn keeps it (SPEC §4 "Request details"): a model call's thinking,
+    words and calls; a tool call's error and what it changed (not its result); a check that sent the draft back."""
+    kind = entry.get("kind")
+    if kind == "model":
+        calls = [{"name": c.get("name", ""), "args": c.get("args", "")} for c in entry.get("calls") or []]
+        step = {"kind": kind, "reasoning": entry.get("reasoning") or "", "text": entry.get("text") or ""}
+        return {**step, "calls": calls} if calls else step
+    if kind == "tool":
+        step = {"kind": kind, "name": entry.get("name", "")}
+        if entry.get("error"):
+            step["error"] = str(entry.get("result") or "")[:2000] or "error"
+        return {**step, "did": entry["did"]} if entry.get("did") else step
+    if kind == "check":
+        return {"kind": kind, "name": entry.get("name", "")}
+    return None
 
 
 def with_images(text: str, images: list[Image]) -> list[dict]:

@@ -1,11 +1,3 @@
-# Dates
-
-Never write a weekday or month name. Write dates as DD/MM/YYYY and times as HH:MM (24 hours); the app adds the weekday.
-This applies to messages to others too, unless quoting someone.
-Take dates only from the "(Dates, worked out by the computer: …)" line after a message and the coming days in the <context> block. Never calculate them.
-If a named weekday is today, that line gives today and the next one: pick the right one, or ask.
-For the time, use current_time.
-
 # Addresses
 
 Never build a URL from memory: start from a home page or search results.

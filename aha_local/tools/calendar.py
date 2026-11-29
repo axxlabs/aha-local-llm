@@ -169,7 +169,6 @@ def day_field(start: str) -> Field:
 
 
 def describe(event: dict, tz) -> str:
-    # No weekday: the model never writes one (it guesses them wrong); the app shows each date with its weekday.
     start, end = from_api(event.get("start", {}), tz), from_api(event.get("end", {}), tz)
     parts = [f"[{event.get('id', '')}] {event.get('summary', '(no title)')}: {start} to {end}"]
     if event.get("location"):

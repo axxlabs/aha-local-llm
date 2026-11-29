@@ -5,11 +5,9 @@
 - The household's time zone (`tz`, `now`).
 - What tools take, and cards show for editing: `YYYY-MM-DD HH:MM`, or `YYYY-MM-DD` for a whole day (`parse_local`,
   `when_of`, `editable`).
-- What the model reads and writes: DD/MM/YYYY, never a weekday it worked out itself (`say`, `for_model`); the
-  app shows each date with its weekday. A card may say the day in words (`in_words`), worked out here.
-
-The days a message names are the model's to read, from the list of the coming days with their weekdays in the
-context (2026-11-26: the regexes that worked them out of the person's words, in two languages, are gone).
+- What tools give the model: DD/MM/YYYY (`say`, `for_model`). The model writes dates in its own words, working
+  out other days from today's date and weekday in the context (2026-11-29: the date system that kept weekdays
+  from it is gone). A card says the day in words (`in_words`), worked out here, for the person to check.
 """
 
 from __future__ import annotations
@@ -59,7 +57,7 @@ def editable(value: dt.datetime | dt.date) -> str:
 
 
 def for_model(when: dt.datetime) -> str:
-    """A time for the model: DD/MM/YYYY HH:MM, no weekday (the app labels the date with its own)."""
+    """A time for the model: DD/MM/YYYY HH:MM."""
     return when.strftime("%d/%m/%Y %H:%M")
 
 
@@ -73,5 +71,5 @@ def in_words(day: str) -> str:
 
 
 def say(d: dt.date) -> str:
-    """A full date, DD/MM/YYYY: how the model writes every date (the app shows its weekday)."""
+    """A full date, DD/MM/YYYY, for the model."""
     return d.strftime("%d/%m/%Y")

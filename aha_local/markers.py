@@ -3,11 +3,11 @@
 """The harness's own markers, kept out of what pages, emails and messages say (SPEC §9 "Markers").
 
 The model is told that a few shapes come from sha itself or the person: "[New message from the user while you
-were working]", the <context> block, a background check's header, a request's record, an added skill, the
-computer's dates. Text from outside (a page, an email, a WhatsApp chat, a search result) could carry the same
-words and pass as them. Every tool result goes through `neutralise` (in `Registry.call`), which rewrites each
-marker it carries so it no longer has that shape: quoted text stays readable, and the real markers, written by the
-harness outside tool results, are the only ones there are.
+were working]", the <context> block, a background check's header, a request's record, an added skill. Text from
+outside (a page, an email, a WhatsApp chat, a search result) could carry the same words and pass as them. Every
+tool result goes through `neutralise` (in `Registry.call`), which rewrites each marker it carries so it no longer
+has that shape: quoted text stays readable, and the real markers, written by the harness outside tool results,
+are the only ones there are.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ _MARKERS = [
     (re.compile(r"\[\s*this\s+topic\s+woke\s+up", re.I), "(quoted text) this topic woke up"),
     (re.compile(r"\[\s*sha['’]s\s+record", re.I), "(quoted text) sha's record"),
     (re.compile(r"\[\s*sha\s+added\s+the", re.I), "(quoted text) sha added the"),
-    (re.compile(r"\(\s*dates,\s*worked\s+out\s+by\s+the\s+computer", re.I), "(quoted text: dates worked out by"),
 ]
 
 
