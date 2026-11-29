@@ -8,7 +8,6 @@ import mcp.types as mt
 
 from aha_local import messages
 from aha_local.approvals import Decision
-from aha_local.policy import chats
 from aha_local.tools import trusted, whatsapp
 from aha_local.tools.registry import TaskState, ToolContext
 
@@ -32,6 +31,7 @@ class FakeWhatsApp:
         self.sent_shows = sent_shows
         self.codes: list[str] = []
         self.typed: list[str] = []
+        self.header = True  # the header reads (its markup can change; the message box's label still names the chat)
 
     async def call(self, name, args, timeout=90):
         if name == "browser_tabs":
@@ -44,8 +44,13 @@ class FakeWhatsApp:
         assert name == "browser_run_code_unsafe", name
         code = args["code"]
         self.codes.append(code)
-        if code == chats.WHATSAPP:
-            return result({"chat": self.open})
+        if "const named" in code:  # the open chat's names, waited for
+            return result(
+                {
+                    "header": self.open if self.header else "",
+                    "box": f"Type a message to {self.open}" if self.open else "",
+                }
+            )
         if code == whatsapp.LOAD:
             return result({"state": self.state})
         if "#pane-side" in code:
@@ -120,13 +125,34 @@ async def test_a_chat_whose_header_names_another_is_not_used(accounts, config):
     class Wrong(FakeWhatsApp):
         async def call(self, name, args, timeout=90):
             r = await super().call(name, args, timeout)
-            if args.get("code") == chats.WHATSAPP and self.open:
-                return result({"chat": "Meta AI"})
+            if "const named" in args.get("code", "") and self.open:
+                return result({"header": "Meta AI", "box": "Type a message to Meta AI"})
             return r
 
     wa = Wrong()
     got = await whatsapp.whatsapp_send({"chat": "Sam", "text": "hi"}, ctx_with(accounts, config, wa))
     assert got.error and "Meta AI" in got.text and wa.typed == []
+
+
+async def test_a_chat_is_named_by_its_message_box_when_the_header_doesnt_read(accounts, config):
+    """Seen 2026-11-29: the chat opened but its header read as nothing; the box's label still names it."""
+    wa = FakeWhatsApp(messages_=MESSAGES)
+    wa.header = False
+    got = await whatsapp.whatsapp_read({"chat": "Natalia Lavratti"}, ctx_with(accounts, config, wa))
+    assert not got.error and "Ok" in got.text
+
+
+async def test_header_and_box_that_disagree_name_no_chat(accounts, config):
+    class Split(FakeWhatsApp):
+        async def call(self, name, args, timeout=90):
+            r = await super().call(name, args, timeout)
+            if "const named" in args.get("code", "") and self.open:
+                return result({"header": "Sam", "box": "Type a message to Meta AI"})
+            return r
+
+    wa = Split()
+    got = await whatsapp.whatsapp_send({"chat": "Sam", "text": "hi"}, ctx_with(accounts, config, wa))
+    assert got.error and "“none”" in got.text and wa.typed == []
 
 
 async def test_sending_is_always_a_card_signed_for_the_chat_the_page_named(accounts, config):

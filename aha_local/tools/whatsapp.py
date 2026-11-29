@@ -4,9 +4,9 @@
 
 The model names a chat; this code opens WhatsApp Web if it isn't open, finds the chat in the chat list (scrolled a
 screen at a time, never typed into the search box: on a chat site everything typed is the person's, SPEC §5.2
-rule 2), clicks it with the mouse brought there first, and checks the chat's header names it. Reading gives the
-latest messages; sending is a card like any message typed on a site, then the text typed one key at a time and
-checked as sent. Seen 2026-11-29: opening one chat through the page took a request's 40 steps.
+rule 2), clicks it with the mouse brought there first, and waits for the chat's header and message box to name it.
+Reading gives the latest messages; sending is a card like any message typed on a site, then the text typed one key
+at a time and checked as sent. Seen 2026-11-29: opening one chat through the page took a request's 40 steps.
 
 The code runs through `browser_run_code_unsafe`, a tool the model can't call. Only validated values go into it:
 the chat's name and the text as JSON string literals, numbers made here. Its results echo the code, so they're
@@ -37,6 +37,7 @@ MAX_SCREENS = 15  # of the chat list, looking for a chat
 READ_SCREENS = 4  # of a chat, scrolling up for older messages
 DEFAULT_COUNT, MAX_COUNT = 20, 50
 MAX_TEXT = 4000
+OPEN_WAIT_MS = 10000  # for a clicked chat to open
 TIMEOUT = 120  # seconds for one piece of harness code: the list is scrolled at a person's pace
 
 NOT_LINKED = (
@@ -104,13 +105,35 @@ def find_code(chat: str, screens: int = MAX_SCREENS) -> str:
         "if (hits.length > 1) return JSON.stringify({ several: hits.map((r) => r.title) }); "
         "const hit = hits.find((r) => r.seen) || hits[0]; "
         "if (hit) { await move(hit.x, hit.y); await page.mouse.click(hit.x, hit.y); "
-        "await page.waitForTimeout(1200); return JSON.stringify({ title: hit.title }); } "
+        "return JSON.stringify({ title: hit.title }); } "
         "const before = await pane.evaluate((el) => el.scrollTop); "
         "await page.mouse.wheel(0, Math.floor(box.height * (0.7 + Math.random() * 0.2))); "
         "await page.waitForTimeout(400 + Math.floor(Math.random() * 500)); "
         "if ((await pane.evaluate((el) => el.scrollTop)) === before) break; } "
         "await pane.evaluate((el) => { el.scrollTop = 0; }); "
         "return JSON.stringify({ near: Array.from(near).slice(0, 10) }); }"
+    )
+
+
+def opened_code(chat: str, wait_ms: int = OPEN_WAIT_MS) -> str:
+    """The open chat's names: its header's and its message box's label ("Type a message to Sam"), waited for until
+    either names the chat wanted (a chat opens slowly while WhatsApp Web is still loading its messages)."""
+    return (
+        "async (page) => { "
+        f"const want = JSON.parse({_literal(chat)}); "
+        "const norm = (t) => (t || '').normalize('NFC').replace(/\\s+/g, ' ').trim().toLowerCase(); "
+        "const read = () => page.evaluate(() => { const h = document.querySelector('#main header'); "
+        "let header = ''; if (h) { const s = Array.from(h.querySelectorAll('span[dir=\"auto\"], span[title]'))"
+        ".map((x) => (x.innerText || x.getAttribute('title') || '').trim()).find(Boolean); "
+        "header = s || (h.innerText || '').trim().split('\\n')[0]; } "
+        "const b = document.querySelector('#main footer div[contenteditable=\"true\"]'); "
+        "const box = b ? (b.getAttribute('aria-label') || b.getAttribute('aria-placeholder') || "
+        "b.getAttribute('title') || '') : ''; return { header, box }; }); "
+        "const named = (n) => { const m = n.box.match(/^\\s*type a message to (.+?)\\s*$/i); "
+        "return norm(n.header) === norm(want) || (m && norm(m[1]) === norm(want)); }; "
+        f"const until = Date.now() + {int(wait_ms)}; let n = await read(); "
+        "while (!named(n) && Date.now() < until) { await page.waitForTimeout(400); n = await read(); } "
+        "return JSON.stringify(n); }"
     )
 
 
@@ -159,7 +182,8 @@ def send_code(chat: str, text: str) -> str:
         "const norm = (t) => (t || '').normalize('NFC').replace(/\\s+/g, ' ').trim().toLowerCase(); "
         "const box = page.locator('#main footer div[contenteditable=\"true\"]').last(); "
         "if (!(await box.count())) return JSON.stringify({ error: 'no message box' }); "
-        "const label = (await box.getAttribute('aria-label')) || (await box.getAttribute('title')) || ''; "
+        "const label = (await box.getAttribute('aria-label')) || (await box.getAttribute('aria-placeholder')) || "
+        "(await box.getAttribute('title')) || ''; "
         "const m = label.match(/^\\s*type a message to (.+?)\\s*$/i); "
         "if (m && norm(m[1]) !== norm(chat)) return JSON.stringify({ error: 'the message box is for ' + m[1] }); "
         + _MOVE
@@ -183,10 +207,12 @@ async def _run(session, code: str):
     return signins.code_result(await session.call("browser_run_code_unsafe", {"code": code}, timeout=TIMEOUT))
 
 
-async def header(session) -> str:
-    """The open chat's name, from its header (policy/chats.py's reader)."""
+async def opened(session, chat: str, wait_ms: int = OPEN_WAIT_MS) -> str:
+    """The open chat's name: its header and its message box's label, which must agree when both read
+    (policy/chats.py), waited for until they name the chat wanted. "" if neither reads, or they disagree."""
     try:
-        return chats.clean(json.loads(await _run(session, chats.WHATSAPP)).get("chat"))
+        n = json.loads(await _run(session, opened_code(chat, wait_ms)))
+        return chats.resolve(SITE, str(n.get("header") or ""), [str(n.get("box") or "")])
     except Exception:
         log.warning("couldn't read the open chat")
         return ""
@@ -212,8 +238,8 @@ async def open_chat(ctx: ToolContext, chat: str, tool: str) -> tuple[object, str
             return ToolResult(NOT_LINKED, error=True)
         if state != "chats":
             return ToolResult(NOT_LOADED, error=True)
-        if _norm(await header(session)) == _norm(name):  # already open
-            return session, await header(session)
+        if _norm(now := await opened(session, name, 0)) == _norm(name):  # already open
+            return session, now
         found = json.loads(await _run(session, find_code(name)))
     except Exception as e:
         log.warning("whatsapp: %s", type(e).__name__)
@@ -231,13 +257,13 @@ async def open_chat(ctx: ToolContext, chat: str, tool: str) -> tuple[object, str
             "older chat may need WhatsApp's search box, in the browser.",
             error=True,
         )
-    opened = await header(session)
-    if _norm(opened) != _norm(found["title"]):
+    now = await opened(session, found["title"])
+    if _norm(now) != _norm(found["title"]):
         return ToolResult(
-            FAILED.format(what=f"the chat that opened is “{opened or 'none'}”, not “{chats.clean(found['title'])}”"),
+            FAILED.format(what=f"the chat that opened is “{now or 'none'}”, not “{chats.clean(found['title'])}”"),
             error=True,
         )
-    return session, opened
+    return session, now
 
 
 META = re.compile(r"^\[(?P<when>[^\]]+)\]\s*(?P<who>.*?):\s*$")
