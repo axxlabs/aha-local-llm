@@ -14,7 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import actions, checks, context, folding, messages, skills, topics
+from . import actions, checks, context, messages, skills, titles, topics
 from .accounts import TASK, Account, Accounts
 from .approvals import Approvals
 from .config import Config
@@ -623,7 +623,7 @@ class Agent:
         if prompt is None:
             return
         asked = asked.split("\n\n", 1)[0]  # the message that started the task, not later notes
-        request = after_task(prompt, answer, folding.ask(asked))
+        request = after_task(prompt, answer, titles.ask(asked))
         try:
             reply = await self.llm.chat(
                 request, self.registry.specs(), max_tokens=500, who=account.address, tool_choice="none", thinking=False
@@ -631,7 +631,7 @@ class Agent:
         except ModelUnavailable:
             return
         self.cache.add("title", reply.prompt_tokens, reply.cached_tokens, reply.timings.get("prompt_ms", 0))
-        found = folding.parse(reply.content or "")
+        found = titles.parse(reply.content or "")
         entry = topics.set_title(account, topic, found.title) if found.title else topics.get(account, topic)
         title = (entry or {}).get("title", "")
         context.save_topic(account, topic, title, found.memory)
@@ -740,7 +740,7 @@ class Agent:
             )
             reply = await self.llm.chat(msgs, tools, who=account.address)
             self.session(account).last_tokens = reply.prompt_tokens
-            self.session(account).last_prompt = msgs  # the title is asked at its end (SPEC §7.4 "Folding")
+            self.session(account).last_prompt = msgs  # the title is asked at its end (SPEC §4.1, §7.4)
             kind = ("wake" if job else "request") + (" first" if not called else " step")
             called = True
             self.cache.add(kind, reply.prompt_tokens, reply.cached_tokens, reply.timings.get("prompt_ms", 0))

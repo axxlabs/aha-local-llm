@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import __version__, actions, diagnostics, folding, messages, reports, topics
+from .. import __version__, actions, diagnostics, messages, reports, titles, topics
 from ..accounts import TASK, Account, Accounts, Device
 from ..certs import needs_renewal
 from ..items import Image
@@ -280,16 +280,14 @@ class Channel:
         """The topics waiting behind another topic's run, each with the one it's behind (SPEC §4.1)."""
         await self.to_devices(account, {"t": "waiting", "topics": waits})
 
-    async def publish(self, account: Account, item: dict, notify: bool = False, live: dict | None = None) -> dict:
-        """Number the item, keep it in the transcript, send it to every device of the account. `live`: what the
-        devices get with it that the transcript doesn't keep (a title's part number)."""
-        if item.get("t") in folding.SHOWN and "topic" not in item and (topic := topics.TOPIC.get()):
+    async def publish(self, account: Account, item: dict, notify: bool = False) -> dict:
+        """Number the item, keep it in the transcript, send it to every device of the account."""
+        if item.get("t") in titles.SHOWN and "topic" not in item and (topic := topics.TOPIC.get()):
             item["topic"] = topic  # every chat item belongs to the topic it happened in (SPEC §4.1)
         item = {**item, "seq": account.next_seq(), "ts": int(time.time())}
         account.transcript({"kind": "item", "item": item})
         live = {
             **item,
-            **(live or {}),
             "item": True,
         }  # a chat item, whatever its type: the app keeps and draws it (SPEC §6.5)
         for device in list(account.devices.values()):
@@ -558,19 +556,11 @@ class Channel:
 
     async def _topic(self, r: Request) -> None:
         """A topic's strip (SPEC §4.1 "No Tasks pane"): Run now, Edit its schedule, Stop; and Delete topic. The
-        person's own actions, so no card; the topic's new `topic` item goes to every device. `topic_idle`: the idle
-        line's numbers."""
+        person's own actions, so no card; the topic's new `topic` item goes to every device. `topic_idle`: how long
+        checks wait for no one using sha, for the strips' idle line."""
         n, t = r.msg.get("topic"), r.msg.get("t")
         if t == "topic_idle" or not isinstance(n, int):
-            agent = self.agent
-            await r.reply(
-                {
-                    "t": "topic_idle",
-                    "idle_since": int(agent.last_input) if agent is not None else 0,
-                    "idle_after": background.IDLE_AFTER,
-                    "busy": agent.working() if agent is not None else False,
-                }
-            )
+            await r.reply({"t": "topic_idle", "idle_after": background.IDLE_AFTER})
             return
         if t == "topic_stop" and actions.stop_topic(r.account, n, via="topic"):
             return

@@ -64,8 +64,9 @@ def set_trust(account: Account, site: str, on: bool, via: str) -> bool:
 
 
 async def disconnect_email(account: Account, email: str, via: str) -> bool:
-    """One connected address; every one when none is given (older apps). False if there was nothing to do."""
-    if not google.address(account):
+    """One connected address, from Settings. Never every one: a message without an address does nothing (every
+    one is only `aha` on the computer). False if there was nothing to do."""
+    if not email or not google.address(account):
         return False
     await google.disconnect(account, email)
     account.audit({"email_disconnected": email or "all", "via": via})

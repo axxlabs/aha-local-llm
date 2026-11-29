@@ -5,31 +5,31 @@ request; which topic a message goes to is the person's choice, never the model's
 
 from __future__ import annotations
 
-from aha_local import folding, messages, topics
+from aha_local import messages, titles, topics
 
 from .conftest import person, settle
 
 
 def test_a_clean_title():
-    assert folding.clean('"Waitrose order and Evri return."') == "Waitrose order and Evri return"
-    assert folding.clean("Title: Lisbon trip\nmore") == "Lisbon trip"
-    assert folding.clean("This is far too long to be a title for anything at all really") == ""
-    assert folding.clean("[sha app]") == "" and folding.clean("") == ""
+    assert titles.clean('"Waitrose order and Evri return."') == "Waitrose order and Evri return"
+    assert titles.clean("Title: Lisbon trip\nmore") == "Lisbon trip"
+    assert titles.clean("This is far too long to be a title for anything at all really") == ""
+    assert titles.clean("[sha app]") == "" and titles.clean("") == ""
 
 
 def test_the_reply_gives_title_waiting_and_memory():
-    T = folding.Topic
-    assert folding.parse("TITLE: Evri parcel tracking") == T("Evri parcel tracking", "", False)
-    assert folding.parse("**TITLE** - Flat Iron booking.") == T("Flat Iron booking", "", False)
-    assert folding.parse("Lisbon trip") == T("Lisbon trip", "", False)
-    assert folding.parse("TITLE: Evri parcel\nWAITING: no\nMEMORY:\n- Tracking H01\n- Collect 26/11/2026") == T(
+    T = titles.Topic
+    assert titles.parse("TITLE: Evri parcel tracking") == T("Evri parcel tracking", "", False)
+    assert titles.parse("**TITLE** - Flat Iron booking.") == T("Flat Iron booking", "", False)
+    assert titles.parse("Lisbon trip") == T("Lisbon trip", "", False)
+    assert titles.parse("TITLE: Evri parcel\nWAITING: no\nMEMORY:\n- Tracking H01\n- Collect 26/11/2026") == T(
         "Evri parcel", "- Tracking H01\n- Collect 26/11/2026", False
     )
-    assert folding.parse("TITLE: Trip\n**WAITING:** Yes\n**MEMORY:** none") == T("Trip", "", True)
+    assert titles.parse("TITLE: Trip\n**WAITING:** Yes\n**MEMORY:** none") == T("Trip", "", True)
 
 
 def test_the_question_quotes_the_message_and_never_asks_about_new_subjects():
-    asked = folding.ask("ok, let's change topics.")
+    asked = titles.ask("ok, let's change topics.")
     assert "“ok, let's change topics.”" in asked and "TITLE:" in asked and "NEW" not in asked
 
 

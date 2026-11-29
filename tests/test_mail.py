@@ -149,10 +149,12 @@ def two(accounts):
     hb = accounts.create("Hb")
     accounts.vault.write_json(gapi.client_file(accounts.vault), {"client_id": "c", "client_secret": "s"})
     fe.vault.write_json(
-        fe.dir / "mail.json", {"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe"}
+        fe.dir / "mail.json",
+        {"connections": [{"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe"}]},
     )
     hb.vault.write_json(
-        hb.dir / "mail.json", {"provider": "gmail", "email": "hb@example.com", "refresh_token": "rt-hb"}
+        hb.dir / "mail.json",
+        {"connections": [{"provider": "gmail", "email": "hb@example.com", "refresh_token": "rt-hb"}]},
     )
     return fe, hb
 

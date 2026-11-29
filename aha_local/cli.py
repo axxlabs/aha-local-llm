@@ -34,13 +34,9 @@ UNITS = [
     "aha-agent.container",
 ]
 SERVICES = ["aha-agent", "aha-browser", "aha-llm"]
-# Units of earlier versions, stopped and removed at install: the search proxy (SearXNG) went when web_search came
-# to read Google's own page in the browser (SPEC §3.4 "Web search").
-OLD_UNITS = {"aha-search.container": "aha-search.service"}
 BROWSER_IMAGE = "localhost/aha-browser:latest"
 PROFILES_KEY_CRED = HOME_CONFIG.parent / "profiles-key.cred"
 PROFILES_ENC = HOME_DATA / "browser-profiles.enc"  # each person's browser profile, encrypted (SPEC §3.4)
-OLD_PROFILES_UNIT = Path.home() / ".config" / "systemd" / "user" / "aha-profiles.service"  # mounted on the host
 AGENT_IMAGE = "localhost/aha-agent:latest"
 DATA_KEY_CRED = HOME_CONFIG.parent / "data-key.cred"
 BROWSER_CONFIG = HOME_CONFIG.parent / "browser.json"  # the browser's Playwright MCP configuration (SPEC §3.7)
@@ -330,7 +326,6 @@ def install() -> None:
     subprocess.run(
         ["podman", "build", "-q", "-t", AGENT_IMAGE, *stamp, "-f", str(DEPLOY / "Containerfile"), str(REPO)], check=True
     )
-    ensure_data_key()  # an install from before encryption at rest gets its key here (SPEC §3.8.1 Upgrade)
     QUADLET_DIR.mkdir(parents=True, exist_ok=True)
     print("Building the browser image…")
     subprocess.run(
@@ -338,13 +333,6 @@ def install() -> None:
         check=True,
     )
     ensure_profiles()  # each person's browser profile, encrypted (SPEC §3.4 "Browser profiles")
-    if OLD_PROFILES_UNIT.exists():  # the host mount of an earlier version: the browser mounts them itself now
-        subprocess.run(["systemctl", "--user", "stop", "aha-profiles.service"], check=False)
-        OLD_PROFILES_UNIT.unlink()
-    for unit, service in OLD_UNITS.items():
-        if (QUADLET_DIR / unit).exists():
-            subprocess.run(["systemctl", "--user", "stop", service], check=False)
-            (QUADLET_DIR / unit).unlink()
     for name, text in render_units(config).items():
         (QUADLET_DIR / name).write_text(text)
     BROWSER_CONFIG.write_text(render_browser_config(config))
@@ -355,7 +343,7 @@ def install() -> None:
 
 def cmd_uninstall(a) -> None:
     subprocess.run(["systemctl", "--user", "stop", *[f"{s}.service" for s in SERVICES]], check=False)
-    for unit in [*UNITS, *OLD_UNITS]:
+    for unit in UNITS:
         (QUADLET_DIR / unit).unlink(missing_ok=True)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
     print(f"Removed the units. Your data stays in {HOME_DATA}.")

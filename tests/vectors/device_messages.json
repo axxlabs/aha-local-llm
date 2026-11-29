@@ -222,9 +222,7 @@
       "schedule?"
     ],
     "topic_idle": [
-      "idle_since",
-      "idle_after",
-      "busy"
+      "idle_after"
     ]
   },
   "pairing": {

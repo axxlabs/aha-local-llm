@@ -11,8 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from aha_local.accounts import Accounts
-from aha_local.e2e import crypto
 from aha_local.e2e.channel import load_or_create_identity
 from aha_local.vault import LOG, RestError, Vault, load_or_create_instance_key, parse_recovery_code, recovery_code
 
@@ -121,56 +119,6 @@ def test_a_logs_records_are_bound_to_the_log(tmp_path):
     b.write_bytes(a.read_bytes())
     with pytest.raises(RestError):
         Vault(tmp_path, key).records(b)
-
-
-def _old_data_folder(root: Path) -> dict:
-    """A data folder as the previous version wrote it: plaintext, from the frozen v1 fixture."""
-    fx = json.loads(FIXTURE.read_text())
-    acct = root / "accounts" / ("ab" * 16)
-    (acct / "devices").mkdir(parents=True)
-    (root / "keys").mkdir()
-    (root / "browser").mkdir()
-    (acct / "account.json").write_text(
-        json.dumps({"v": 2, "id": "ab" * 16, "name": "Test Person", "tag": "dGFn", "created": 1, "seq": 7})
-    )
-    (acct / "memory.json").write_text(json.dumps([{"id": "m1", "text": "likes fictional tea"}]))
-    (acct / "transcript.jsonl").write_text(
-        "\n".join(json.dumps({"kind": "user", "text": f"hello {i}"}) for i in range(3)) + "\n"
-    )
-    (acct / "devices" / "d.json").write_text(
-        json.dumps({"dev": "DEV", "name": "Phone", "ikd": "", "kemd": "", "push_key": "", "ratchet": {}})
-    )
-    (root / "keys" / "e2e.json").write_text(json.dumps(fx["identity"]))
-    (root / "keys" / "instance.key").write_bytes(b"\x07" * 32)
-    return fx
-
-
-def test_a_plaintext_folder_from_the_previous_version_is_encrypted_and_still_works(tmp_path):
-    fx = _old_data_folder(tmp_path)
-    key_file = tmp_path.parent / f"{tmp_path.name}-data-key"
-    key_file.write_bytes(os.urandom(32))
-    v = Vault.open(tmp_path, key_file)
-    blob = all_bytes(tmp_path)
-    for plain in (b"Test Person", b"fictional tea", b"hello 1", b'"ratchet"', b"\x07" * 32):
-        assert plain not in blob, plain
-    from aha_local.migrations import LATEST
-
-    assert json.loads((tmp_path / "format.json").read_text()) == {"rest": 1, "version": LATEST}
-    accounts = Accounts(v)
-    acct = accounts.all()[0]
-    assert (acct.name, acct.seq, list(acct.devices)) == ("Test Person", 7, ["DEV"])
-    assert acct.load_memory()[0]["text"] == "likes fictional tea"
-    assert [e["text"] for e in acct.read_transcript()] == ["hello 0", "hello 1", "hello 2"]
-    acct.transcript({"kind": "user", "text": "after the upgrade"})
-    assert acct.read_transcript()[-1]["text"] == "after the upgrade"
-    identity = load_or_create_identity(v, tmp_path / "keys" / "e2e.json")
-    assert crypto.b64e(identity.fingerprint()) == fx["fingerprint"]
-    raw = load_or_create_instance_key(v, tmp_path / "keys" / "instance.key")
-    assert raw is not None
-    # A second start changes nothing.
-    before = all_bytes(tmp_path)
-    Vault.open(tmp_path, key_file)
-    assert all_bytes(tmp_path) == before
 
 
 def test_a_backup_opens_elsewhere_only_with_the_recovery_key(tmp_path):

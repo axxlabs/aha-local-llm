@@ -62,8 +62,6 @@ def connections(account) -> list[dict]:
     """The person's connected accounts, in the order they were connected. Never shown to the model."""
     path = account.dir / FILE
     data = account.vault.read_json(path, None) if path.exists() else None
-    if isinstance(data, dict) and data.get("refresh_token"):  # before several: one connection on its own
-        data = {"connections": [data]}
     found = data.get("connections", []) if isinstance(data, dict) else []
     return [
         c

@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Axxlabs Limited
 """The data folder's versions (SPEC §3.8.3 "Storage versions"), like a database's migrations.
 
-Every change to what's stored is one numbered script here, `mNNNN_<what>.py`, with:
+Every folder starts at BASELINE. Every change to what's stored after it is one numbered script here,
+`mNNNN_<what>.py`, with:
   - `needed(vault)`: whether this folder still has the old shape (so a folder that never had it skips the work);
   - `run(vault)`: change it, idempotent, so a crash halfway is finished at the next start.
 
@@ -22,20 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import (
-    m0001_encrypt_at_rest,
-    m0002_topics_from_summary,
-    m0003_turn_record,
-    m0004_browser_notes,
-    m0005_task_fields,
-    m0006_leftover_files,
-    m0007_task_done_when,
-    m0008_task_no_until,
-    m0009_task_no_grant,
-    m0010_part_numbers,
-    m0011_topics,
-    m0012_answer_record_block,
-)
+from . import m0013_mail_connections
 
 if TYPE_CHECKING:
     from ..vault import Vault
@@ -58,28 +46,19 @@ def _of(module) -> Migration:
     return Migration(int(stem[1:5]), stem[6:], module.needed, module.run)
 
 
-MIGRATIONS = tuple(
-    _of(m)
-    for m in (
-        m0001_encrypt_at_rest,
-        m0002_topics_from_summary,
-        m0003_turn_record,
-        m0004_browser_notes,
-        m0005_task_fields,
-        m0006_leftover_files,
-        m0007_task_done_when,
-        m0008_task_no_until,
-        m0009_task_no_grant,
-        m0010_part_numbers,
-        m0011_topics,
-        m0012_answer_record_block,
-    )
-)
-LATEST = MIGRATIONS[-1].number
+# Storage version 12 is where every data folder starts (2026-11-29: the scripts 1–12 squashed before the first
+# release; they only upgraded development folders, all at 12). A new script is m0013_<what>.py, listed here.
+BASELINE = 12
+MIGRATIONS: tuple[Migration, ...] = tuple(_of(m) for m in (m0013_mail_connections,))
+LATEST = MIGRATIONS[-1].number if MIGRATIONS else BASELINE
 
 
 class NewerData(Exception):
     """The data folder was written by a newer build than this one."""
+
+
+class OlderData(Exception):
+    """The data folder was written by a development build from before the baseline (storage version 12)."""
 
 
 def version(root: Path) -> int:
@@ -101,6 +80,14 @@ def upgrade(vault: Vault) -> list[str]:
     at = version(vault.root)
     if at > LATEST:
         raise NewerData(f"the data folder is at storage version {at}; this build of sha knows up to {LATEST}")
+    if at == 0 and not any(p.name != FORMAT_FILE for p in vault.root.iterdir()):
+        _set_version(vault.root, LATEST)  # a new folder: today's shape from the start
+        return []
+    if at < BASELINE:
+        raise OlderData(
+            f"the data folder is at storage version {at}, from a development build before {BASELINE}; "
+            "this build reads only folders from version 12 on"
+        )
     ran = []
     for m in MIGRATIONS:
         if m.number <= at:

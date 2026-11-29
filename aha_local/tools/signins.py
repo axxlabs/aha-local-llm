@@ -23,7 +23,7 @@ from ..policy.urls import site_of
 log = logging.getLogger("aha.signins")
 
 FILE = "browser.json"
-VERSION = 3  # 1 also held an exported copy of the browser's storage; 2 the signed-in sites (migrations 0004)
+VERSION = 3  # the notes' shape (1 and 2 were development versions)
 TIMEOUT = 30  # seconds for the harness's own browser code
 GET_URL = "async (page) => page.url()"
 COOKIE_DOMAINS = "async (page) => JSON.stringify([...new Set((await page.context().cookies()).map((c) => c.domain))])"
