@@ -309,7 +309,9 @@ async def register(reg: Registry, pool: BrowserPool, wait: float = 60) -> int:
         )
         count += 1
     if count:
-        for tool in HARNESS_TOOLS:
+        from . import whatsapp  # it uses this module's pieces
+
+        for tool in (*HARNESS_TOOLS, *whatsapp.TOOLS):
             reg.add(tool)
     log.info("browser: %d tools, one context per account", count)
     return count

@@ -83,6 +83,7 @@ TOOL_GROUPS = (
     ("calendar_", "calendar"),
     ("memory_", "memory"),
     ("topic_", "topics"),
+    ("whatsapp_", "WhatsApp"),
 )
 
 
@@ -109,6 +110,7 @@ CALL_WORDS = {
     "web_search": lambda a: f"Searched Google for “{a.get('query', '')}”",
     "fetch_url": lambda a: f"Read {_host(a.get('url', ''))}",
     "browser_navigate": lambda a: f"Opened {_host(a.get('url', ''))}",
+    "whatsapp_read": lambda a: f"Read the WhatsApp chat “{a.get('chat', '')}”",
     "browser_navigate_back": lambda a: "Went back a page",
     "browser_snapshot": lambda a: "Read the page",
     "browser_read_more": lambda a: "Read more of the page",

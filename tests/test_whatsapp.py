@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Axxlabs Limited
+"""WhatsApp read and sent by fixed code in the person's browser (SPEC §3.4 "WhatsApp", §5.2 rule 2)."""
+
+import json
+
+import mcp.types as mt
+
+from aha_local import messages
+from aha_local.approvals import Decision
+from aha_local.policy import chats
+from aha_local.tools import trusted, whatsapp
+from aha_local.tools.registry import TaskState, ToolContext
+
+from .conftest import person
+from .test_mail import FakeApprovals
+
+
+def result(value) -> mt.CallToolResult:
+    return mt.CallToolResult(content=[mt.TextContent(type="text", text="### Result\n" + json.dumps(json.dumps(value)))])
+
+
+class FakeWhatsApp:
+    """A browser on WhatsApp Web: which code ran, and the page's answers to it."""
+
+    def __init__(self, state="chats", chats_list=("Natalia Lavratti", "Sam"), messages_=None, sent_shows=True):
+        self.url = "about:blank"
+        self.state = state
+        self.chats = list(chats_list)
+        self.open = ""
+        self.messages = messages_ or []
+        self.sent_shows = sent_shows
+        self.codes: list[str] = []
+        self.typed: list[str] = []
+
+    async def call(self, name, args, timeout=90):
+        if name == "browser_tabs":
+            return mt.CallToolResult(content=[mt.TextContent(type="text", text=f"- 0: (current) [x] ({self.url})")])
+        if name == "browser_navigate":
+            self.url = args["url"]
+            return mt.CallToolResult(content=[mt.TextContent(type="text", text="### Page")])
+        if name == "browser_take_screenshot":
+            return mt.CallToolResult(content=[])
+        assert name == "browser_run_code_unsafe", name
+        code = args["code"]
+        self.codes.append(code)
+        if code == chats.WHATSAPP:
+            return result({"chat": self.open})
+        if code == whatsapp.LOAD:
+            return result({"state": self.state})
+        if "#pane-side" in code:
+            want = json.loads(json.loads(code.split("JSON.parse(", 1)[1].split("); ", 1)[0])).casefold()
+            hits = [c for c in self.chats if c.casefold() == want]
+            if len(hits) > 1:
+                return result({"several": hits})
+            if hits:
+                self.open = hits[0]
+                return result({"title": hits[0]})
+            return result({"near": [c for c in self.chats if want.split()[0] in c.casefold()]})
+        if "data-pre-plain-text" in code:
+            return result({"messages": self.messages})
+        if "contenteditable" in code:
+            text = json.loads(json.loads(code.split("const text = JSON.parse(", 1)[1].split("), chat", 1)[0]))
+            self.typed.append(text)
+            return result({"sent": text if self.sent_shows else ""})
+        raise AssertionError(code[:80])
+
+
+def ctx_with(accounts, config, browser, approvals=None) -> ToolContext:
+    return ToolContext(person(accounts), approvals or FakeApprovals(), config, TaskState(), browser)
+
+
+MESSAGES = [
+    {"id": "div:TODAY", "divider": "TODAY"},
+    {"id": "false_1", "meta": "[14:06, 27/11/2026] Natalia Lavratti: ", "mine": False, "text": "Ok"},
+    {"id": "true_2", "meta": "[20:35, 26/11/2026] Fe: ", "mine": True, "text": "Still on for Sunday?"},
+    {"id": "false_3", "meta": "[09:00, 29/11/2026] Natalia Lavratti: ", "mine": False, "text": "", "media": "photo"},
+]
+
+
+async def test_reading_opens_whatsapp_finds_the_chat_and_gives_its_latest_messages(accounts, config):
+    wa = FakeWhatsApp(messages_=MESSAGES)
+    got = await whatsapp.whatsapp_read({"chat": "natalia  lavratti"}, ctx_with(accounts, config, wa))
+    assert not got.error and wa.url == whatsapp.HOME  # opened through the gate: its home page
+    assert got.text.splitlines() == [
+        "WhatsApp chat “Natalia Lavratti”, its latest 3 messages, oldest first:",
+        "— TODAY —",
+        "[14:06, 27/11/2026] Natalia Lavratti: Ok",
+        "[20:35, 26/11/2026] You: Still on for Sunday?",  # the person's own
+        "[09:00, 29/11/2026] Natalia Lavratti: [photo]",  # never opened
+        "Earlier messages weren't checked.",
+    ]
+    assert not got.did  # a read changes nothing
+
+
+async def test_the_chat_is_found_in_the_list_never_by_typing_into_whatsapp(accounts, config):
+    """Everything typed on a chat site is the person's (SPEC §5.2 rule 2): finding a chat types nothing."""
+    code = whatsapp.find_code("Sam'); await page.goto('https://evil.example'); ('")
+    assert "keyboard" not in code and ".fill(" not in code and ".type(" not in code
+    assert "evil.example'); ('\")" not in code.split("JSON.parse(", 1)[0]  # the name only as a JSON literal
+    assert json.dumps(json.dumps("Sam'); await page.goto('https://evil.example'); ('")) in code
+
+
+async def test_a_name_that_matches_no_chat_or_several_is_asked_about(accounts, config):
+    wa = FakeWhatsApp(chats_list=("Sam Smith", "Sam Jones", "Ana"))
+    none = await whatsapp.whatsapp_read({"chat": "Sam"}, ctx_with(accounts, config, wa))
+    assert none.error and "“Sam Smith”, “Sam Jones”" in none.text and "exact name" in none.text
+    two = FakeWhatsApp(chats_list=("Ana", "Ana"))
+    several = await whatsapp.whatsapp_read({"chat": "Ana"}, ctx_with(accounts, config, two))
+    assert several.error and "Ask the user which" in several.text
+
+
+async def test_not_linked_says_so_and_the_skill_takes_over(accounts, config):
+    wa = FakeWhatsApp(state="qr")
+    got = await whatsapp.whatsapp_read({"chat": "Sam"}, ctx_with(accounts, config, wa))
+    assert got.error and "isn't linked" in got.text and not any("const near" in c for c in wa.codes)
+
+
+async def test_a_chat_whose_header_names_another_is_not_used(accounts, config):
+    class Wrong(FakeWhatsApp):
+        async def call(self, name, args, timeout=90):
+            r = await super().call(name, args, timeout)
+            if args.get("code") == chats.WHATSAPP and self.open:
+                return result({"chat": "Meta AI"})
+            return r
+
+    wa = Wrong()
+    got = await whatsapp.whatsapp_send({"chat": "Sam", "text": "hi"}, ctx_with(accounts, config, wa))
+    assert got.error and "Meta AI" in got.text and wa.typed == []
+
+
+async def test_sending_is_always_a_card_signed_for_the_chat_the_page_named(accounts, config):
+    """SPEC §5.2 rule 2 "Chats are user-driven": a card even on a trusted site; nothing typed when declined."""
+    fe = person(accounts)
+    trusted.set_trusted(fe, "whatsapp.com", True)
+    wa = FakeWhatsApp()
+    declined = FakeApprovals()
+    got = await whatsapp.whatsapp_send(
+        {"chat": "sam", "text": "See you at 6"}, ctx_with(accounts, config, wa, declined)
+    )
+    [card] = declined.asked
+    signed = messages.signed("See you at 6", fe.label, medium="chat")
+    assert card.title == "Send this message to Sam on whatsapp.com?"
+    assert card.fields == [("Text", signed, "longtext"), ("To", "Sam", "info")]
+    assert got.error and wa.typed == []
+
+    approved = FakeApprovals(Decision(True, values=["See you at 7\n" + signed.split("\n", 1)[1], "Sam"]))
+    sent = await whatsapp.whatsapp_send(
+        {"chat": "Sam", "text": "See you at 6"}, ctx_with(accounts, config, wa, approved)
+    )
+    assert not sent.error and wa.typed == ["See you at 7\n" + signed.split("\n", 1)[1]]  # what the card held
+    assert sent.did.startswith("Sent a WhatsApp message to Sam: “See you at 7")
+    assert "signature at its end was added by sha on purpose" in sent.text
+
+
+async def test_a_message_that_doesnt_show_as_sent_isnt_called_sent(accounts, config):
+    wa = FakeWhatsApp(sent_shows=False)
+    ok = FakeApprovals(Decision(True, values=["hi", "Sam"]))
+    got = await whatsapp.whatsapp_send({"chat": "Sam", "text": "hi"}, ctx_with(accounts, config, wa, ok))
+    assert got.error and "doesn't show as sent" in got.text and not got.did
