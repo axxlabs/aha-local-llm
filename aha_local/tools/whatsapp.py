@@ -38,6 +38,7 @@ READ_SCREENS = 4  # of a chat, scrolling up for older messages
 DEFAULT_COUNT, MAX_COUNT = 20, 50
 MAX_TEXT = 4000
 OPEN_WAIT_MS = 10000  # for a clicked chat to open
+SENT_WAIT_MS = 10000  # for a sent message to show in the chat
 TIMEOUT = 120  # seconds for one piece of harness code: the list is scrolled at a person's pace
 
 NOT_LINKED = (
@@ -115,6 +116,17 @@ def find_code(chat: str, screens: int = MAX_SCREENS) -> str:
     )
 
 
+# Whether a message row is the person's own: its bubble sits to the right of the chat (WhatsApp Web's ids and
+# classes for this changed under us, seen 2026-11-29: the person's own message read as from "Felipe Lavratti").
+_OWN = (
+    "const main = document.querySelector('#main'); const mr = main ? main.getBoundingClientRect() : null; "
+    "const own = (r) => { "
+    "const b = r.querySelector('[data-pre-plain-text]') || r.querySelector('span.selectable-text'); "
+    "if (!b || !mr) return false; const x = b.getBoundingClientRect(); "
+    "return x.width > 0 && mr.right - x.right < x.left - mr.left; }; "
+)
+
+
 def opened_code(chat: str, wait_ms: int = OPEN_WAIT_MS) -> str:
     """The open chat's names: its header's and its message box's label ("Type a message to Sam"), waited for until
     either names the chat wanted (a chat opens slowly while WhatsApp Web is still loading its messages)."""
@@ -144,7 +156,9 @@ def read_code(count: int, screens: int = READ_SCREENS) -> str:
         "async (page) => { "
         "if (!(await page.locator('#main').count())) return JSON.stringify({ error: 'no chat open' }); "
         + _MOVE
-        + "const grab = () => page.evaluate(() => Array.from(document.querySelectorAll('#main [role=\"row\"]'))"
+        + "const grab = () => page.evaluate(() => { "
+        + _OWN
+        + "return Array.from(document.querySelectorAll('#main [role=\"row\"]'))"
         ".map((r) => { const d = r.querySelector('[data-id]'); const id = d ? d.getAttribute('data-id') : ''; "
         "const pre = r.querySelector('[data-pre-plain-text]'); "
         "const t = r.querySelector('.copyable-text span.selectable-text, span.selectable-text'); "
@@ -154,9 +168,9 @@ def read_code(count: int, screens: int = READ_SCREENS) -> str:
         "else if (r.querySelector('[data-icon*=\"document\"]')) media = 'file'; "
         "const times = (r.innerText || '').match(/\\b\\d{1,2}:\\d{2}\\b/g) || []; "
         "return { id: id || 'div:' + (r.innerText || '').trim().slice(0, 40), meta: pre ? pre.getAttribute("
-        "'data-pre-plain-text') : '', mine: id.startsWith('true_') || !!r.querySelector('.message-out'), "
+        "'data-pre-plain-text') : '', mine: id.startsWith('true_') || !!r.querySelector('.message-out') || own(r), "
         "text: t ? t.innerText : '', media, time: times.length ? times[times.length - 1] : '', "
-        "divider: !id ? (r.innerText || '').trim().slice(0, 40) : '' }; })); "
+        "divider: !id ? (r.innerText || '').trim().slice(0, 40) : '' }; }); }); "
         "let all = await grab(); "
         f"for (let i = 0; i < {int(screens)} && all.filter((m) => !m.divider).length < {int(count)} + 1; i++) {{ "
         "const first = page.locator('#main [role=\"row\"]').first(); const b = await first.boundingBox(); "
@@ -189,17 +203,18 @@ def send_code(chat: str, text: str) -> str:
         + _MOVE
         + "const b = await box.boundingBox(); if (!b) return JSON.stringify({ error: 'no message box' }); "
         "await move(b.x + b.width / 2, b.y + b.height / 2); await box.click({ timeout: 5000 }); "
+        "const texts = () => page.evaluate(() => Array.from(document.querySelectorAll('#main [role=\"row\"]'))"
+        ".map((r) => { const t = r.querySelector('span.selectable-text'); return t ? t.innerText : ''; })); "
+        "const head = norm(text).slice(0, 40); const like = (all) => all.filter((t) => norm(t).startsWith(head)); "
+        "const before = like(await texts()).length; "
         "await page.keyboard.press('ControlOrMeta+A'); await page.keyboard.press('Backspace'); "
         "for (const ch of text) { if (ch === '\\n') await page.keyboard.press('Shift+Enter'); "
         f"else await page.keyboard.type(ch); await page.waitForTimeout({pause}); }} "
         f"await page.waitForTimeout({rng.randint(200, 500)}); await page.keyboard.press('Enter'); "
-        "await page.waitForTimeout(2500); "
-        "const last = await page.evaluate(() => { const rows = Array.from(document.querySelectorAll("
-        "'#main [role=\"row\"]')).filter((r) => { const d = r.querySelector('[data-id]'); "
-        "return (d && (d.getAttribute('data-id') || '').startsWith('true_')) || r.querySelector('.message-out'); }); "
-        "const r = rows[rows.length - 1]; const t = r && r.querySelector('span.selectable-text'); "
-        "return t ? t.innerText : ''; }); "
-        "return JSON.stringify({ sent: last }); }"
+        f"const until = Date.now() + {int(SENT_WAIT_MS)}; let now = like(await texts()); "
+        "while (now.length <= before && Date.now() < until) { "
+        "await page.waitForTimeout(500); now = like(await texts()); } "
+        "return JSON.stringify({ sent: now.length > before ? now[now.length - 1] : '' }); }"
     )
 
 
