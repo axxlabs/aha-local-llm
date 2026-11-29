@@ -53,8 +53,9 @@ class FakeAgent:
     async def approval_reply(self, account, approval_id, decision, values=None, note="", always=False):
         self.replies.append((approval_id, decision, values, note))
 
-    async def stop(self, account, quiet=False):
+    async def stop(self, account, quiet=False, topic=0):
         self.stopped += 1
+        self.stopped_in = topic
         self.quiet = quiet
 
 
@@ -251,8 +252,8 @@ async def test_approval_cards_and_replies(tmp_path):
     await phone.send({"t": "approval_reply", "id": "abcd1234", "decision": "approve", "values": ["x"]})
     await phone.send({"t": "approval_reply", "id": "abcd1234", "decision": "hack"})  # unknown decisions are ignored
     assert rig.agent.replies == [("abcd1234", "approve", ["x"], "")]
-    await phone.send({"t": "stop"})
-    assert rig.agent.stopped == 1
+    await phone.send({"t": "stop", "topic": 3})  # Stop pressed in topic 3
+    assert rig.agent.stopped == 1 and rig.agent.stopped_in == 3
     await phone.send({"t": "nonsense"})
     assert phone.inbox()[-1] == {"t": "error", "code": "unknown_type"}
 

@@ -413,6 +413,29 @@ async def test_stop_drops_everything_that_was_waiting_for_the_task(agent, llm, c
     assert "image_url" not in str(last)  # the stopped task's photo didn't come along
 
 
+async def test_stop_says_stopped_in_the_stopped_runs_topic_never_outside_one(agent, llm, chat, accounts):
+    """Seen 2026-11-29: the app's Stop (no topic of its own) put "Stopped." in no topic: an "Untitled" topic."""
+    fe = person(accounts)
+    release = asyncio.Event()
+
+    async def slow(args, ctx):
+        await release.wait()
+        return ToolResult("done")
+
+    agent.registry.add(Tool("slow", "", params(), slow))
+    llm.call("slow")
+    await agent.inbound(fe, "do the slow thing", topic=7)
+    await asyncio.sleep(0.05)
+    await agent.stop(fe)  # the Stop button: outside any topic's context
+    await settle(agent)
+    said = [m for m in chat.sent if m.text in (messages.STOPPED, messages.NOTHING_TO_STOP)]
+    assert [m.topic for m in said] == [7]
+    await agent.stop(fe)  # nothing runs, no topic given: nothing said
+    await agent.stop(fe, topic=7)  # nothing runs, pressed in topic 7: said there
+    said = [m for m in chat.sent if m.text in (messages.STOPPED, messages.NOTHING_TO_STOP)]
+    assert [(m.text, m.topic) for m in said] == [(messages.STOPPED, 7), (messages.NOTHING_TO_STOP, 7)]
+
+
 async def test_the_topic_memory_is_asked_at_the_end_of_the_persons_cached_prompt(agent, llm, chat, accounts):
     """SPEC §3.2, §5.4: the task's prompt is already read in the person's slot; a prompt of its own re-reads it."""
     acct = person(accounts)

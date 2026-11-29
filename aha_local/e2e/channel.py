@@ -470,7 +470,8 @@ class Channel:
 
     async def _stop(self, r: Request) -> None:
         if self.agent is not None:
-            await self.agent.stop(r.account)
+            topic = r.msg.get("topic")  # the topic Stop was pressed in
+            await self.agent.stop(r.account, topic=topic if isinstance(topic, int) and topic > 0 else 0)
 
     async def _sync(self, r: Request) -> None:
         after = r.msg.get("after")
