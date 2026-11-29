@@ -55,7 +55,10 @@ def test_old_shapes_are_brought_to_todays(tmp_path):
         {
             "summary": "recent things",
             "summary_from": "2026-11-20 10:00",
-            "turns": [{"role": "assistant", "content": "Saved.", "done": ["memory_add: Saved"]}],
+            "turns": [
+                {"role": "assistant", "content": "Saved.", "done": ["memory_add: Saved"]},
+                {"role": "assistant", "content": "It opened.\n\n[sha's record of this request:\n- thought: x]"},
+            ],
         }
     )
     v.write_json(acct.dir / "browser.json", {"v": 2, "signed_in": {"waitrose.com": {}}, "page": "https://x.example/"})
@@ -90,12 +93,14 @@ def test_old_shapes_are_brought_to_todays(tmp_path):
         "task_no_grant",
         "part_numbers",
         "topics",
+        "answer_record_block",
     ]
     assert version(tmp_path) == LATEST
     assert not (acct.dir / "numbers.json").exists() and not (acct.dir / "tasks.json").exists()
     conv = acct.load_context()
     assert "summary" not in conv and conv["topics"][0]["title"] == "Earlier conversation"
     assert conv["turns"][0]["record"] == ["memory_add: Saved"] and "done" not in conv["turns"][0]
+    assert conv["turns"][1]["content"] == "It opened."  # the copied record block goes (SPEC §4 "Request details")
     assert v.read_json(acct.dir / "browser.json", None) == {"v": 3, "page": "https://x.example/"}
     # The background task is a topic checking on its own now, its first message its instruction (SPEC §4.1).
     found = v.read_json(acct.dir / "topics.json", None)["topics"]

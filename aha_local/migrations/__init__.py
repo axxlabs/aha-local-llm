@@ -34,6 +34,7 @@ from . import (
     m0009_task_no_grant,
     m0010_part_numbers,
     m0011_topics,
+    m0012_answer_record_block,
 )
 
 if TYPE_CHECKING:
@@ -71,6 +72,7 @@ MIGRATIONS = tuple(
         m0009_task_no_grant,
         m0010_part_numbers,
         m0011_topics,
+        m0012_answer_record_block,
     )
 )
 LATEST = MIGRATIONS[-1].number

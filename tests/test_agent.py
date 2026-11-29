@@ -72,7 +72,8 @@ async def test_prefix_is_identical_across_accounts_and_days(accounts):
     b = context.build(other, [], "Europe/London", "Home", 131072, now=dt.datetime(2026, 11, 21))
     assert a[0] == b[0]  # the system prompt never changes
     assert "{{" not in a[0]["content"] and "2026" not in a[0]["content"]
-    assert "20/11/2026, a Friday" in a[1]["content"] and "21/11/2026, a Saturday" in b[1]["content"]
+    assert "20/11/2026 (2026-11-20 in tools), a Friday" in a[1]["content"]
+    assert "21/11/2026 (2026-11-21 in tools), a Saturday" in b[1]["content"]
 
 
 async def test_tool_traffic_is_dropped_after_the_task(agent, llm, chat, accounts, registry):
@@ -477,7 +478,9 @@ async def test_a_message_in_another_topic_leaves_the_open_card_and_the_run(agent
 async def test_a_later_request_sees_an_earlier_ones_thinking_and_tool_calls(agent, llm, chat, accounts):
     """Request details (SPEC §4 "Request details", 2026-11-29): an answer keeps its request's thinking and tool
     calls, without their results, so a later request knows where the answer came from. Seen: asked "how did you
-    find that out?", the model said it had made up a date it had found in an email."""
+    find that out?", the model said it had made up a date it had found in an email. They come as the chat's own
+    tool calls, before the answer and never in its message: a record block after the answer was copied by the
+    model into an answer the person saw."""
     from aha_local.llm import Reply, ToolCall
 
     llm.script.append(
@@ -493,22 +496,41 @@ async def test_a_later_request_sees_an_earlier_ones_thinking_and_tool_calls(agen
     llm.answer("From the clock tool.")
     await say(agent, "how did you find that out?")
     await settle(agent)
-    shown = [m["content"] for m in llm.requests[-1]["messages"] if m["role"] == "assistant"][-1]
-    assert shown.startswith("It's noon.\n\n[sha's record of this request:\n")
-    assert "- thought: I'll check the clock." in shown and "- called current_time {}" in shown
-    assert "- thought: The tool said 12:00." in shown
-    assert "[New message from the user" not in shown  # its thinking can't pose as a harness marker
-    assert "It's noon." not in shown.split("[sha's record", 1)[1]  # the answer isn't repeated in it
-    assert "results" not in shown and "12:00\n" not in shown.split("thought: The tool")[0]  # no tool results
+    msgs = llm.requests[-1]["messages"][3:]  # after the system prompt, the <context> block and "Understood."
+    assert [m["role"] for m in msgs] == ["user", "assistant", "tool", "assistant", "user"]
+    _, called, result, answer, _ = msgs
+    assert called["tool_calls"][0]["function"] == {"name": "current_time", "arguments": "{}"}
+    assert result["tool_call_id"] == called["tool_calls"][0]["id"] and result["content"] == "[result not kept]"
+    assert called["content"].startswith("I'll check the clock.")
+    assert "[New message from the user" not in called["content"]  # its thinking can't pose as a harness marker
+    assert answer == {"role": "assistant", "content": "It's noon."}  # the answer alone: nothing to copy into one
+    assert "12:00" not in str(msgs)  # neither the tool's result nor the answer's own thinking
 
 
-def test_a_requests_details_keep_its_newest_steps_within_the_budget():
+def test_a_requests_steps_keep_the_newest_within_the_budget():
     steps = [
         {"kind": "model", "reasoning": f"step {i} " + "x" * 3000, "calls": [{"name": "web_search", "args": "{}"}]}
         for i in range(20)
-    ]
-    note = context.details_note({"role": "assistant", "content": "", "steps": steps})
-    assert len(note) < context.DETAILS_CHARS + 500 and "step 19 " in note and "step 0 " not in note
-    assert "earlier steps not shown)" in note and "…(cut)" in note
-    old = context.details_note({"role": "assistant", "content": "", "record": ["memory_add: saved a fact"]})
-    assert old == "\n\n[sha's record of what this request did:\n- memory_add: saved a fact]"  # a turn from before
+    ] + [{"kind": "tool", "name": "web_search", "error": "Timed out"}]
+    shown = context.shown_turn({"role": "assistant", "content": "Done.", "steps": steps}, 0)
+    text = str(shown)
+    assert shown[-1] == {"role": "assistant", "content": "Done."}
+    assert "step 19 " in text and "step 0 " not in text and "…(cut)" in text
+    assert shown[1]["content"].startswith("[") and "earlier steps of this request not shown]" in shown[1]["content"]
+    assert len(text) < context.DETAILS_CHARS + 2000
+    bad = context.shown_turn(
+        {
+            "role": "assistant",
+            "content": "x",
+            "steps": [{"kind": "model", "calls": [{"name": "f", "args": '{"a": "b'}]}],
+        },
+        1,
+    )
+    assert bad[0]["tool_calls"][0]["function"]["arguments"] == "{}"  # cut arguments still read as JSON
+    old = context.shown_turn({"role": "assistant", "content": "Saved.", "record": ["memory_add: saved a fact"]}, 2)
+    assert old == [
+        {
+            "role": "assistant",
+            "content": "Saved.\n\n[sha's record of what this request did:\n- memory_add: saved a fact]",
+        }
+    ]  # a turn from before

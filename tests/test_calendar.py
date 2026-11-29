@@ -48,6 +48,7 @@ class FakeCalendar:
     def __init__(self, scoped: bool = True) -> None:
         self.scoped = scoped
         self.writes: list[tuple[str, str, dict, dict]] = []  # method, path, params, body
+        self.reads: list[dict] = []  # each events search's params
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if str(request.url).startswith(gapi.TOKEN_URL):
@@ -77,6 +78,7 @@ class FakeCalendar:
             return httpx.Response(404)
         self.calendar = cal_id
         if path == "/events" and request.method == "GET":
+            self.reads.append(params)
             q = params.get("q", "").lower()
             return httpx.Response(200, json={"items": [e for e in box.values() if q in json.dumps(e).lower()]})
         if path.startswith("/events/") and request.method == "GET":
@@ -105,6 +107,17 @@ async def test_reading_reaches_only_the_running_persons_calendar(cal, two, confi
     other = await call("calendar_list", {"start": "2026-11-26"}, ctx_for(hb, config))
     assert "Haibo's private thing" in other.text and "Dentist" not in other.text
     assert (await call("calendar_list", {"start": "next tuesday"}, ctx)).error
+
+
+async def test_a_search_with_words_and_no_end_looks_a_year_either_side(cal, two, config):  # noqa: F811
+    """SPEC §3.4: a search for "natalia" that looked at one day found nothing (2026-11-29)."""
+    fe, _ = two
+    await call("calendar_list", {"start": "2026-11-29", "query": "natalia"}, ctx_for(fe, config))
+    assert cal.reads[-1]["timeMin"].startswith("2025-11-29") and cal.reads[-1]["timeMax"].startswith("2027-11-29")
+    await call("calendar_list", {"start": "2026-11-29"}, ctx_for(fe, config))
+    assert cal.reads[-1]["timeMin"].startswith("2026-11-29") and cal.reads[-1]["timeMax"].startswith("2026-11-30")
+    await call("calendar_list", {"start": "2026-11-29", "end": "2026-12-05", "query": "x"}, ctx_for(fe, config))
+    assert cal.reads[-1]["timeMax"].startswith("2026-12-06")  # an end given is kept
 
 
 async def test_adding_is_always_a_card_and_what_was_approved_is_what_is_saved(cal, two, config):  # noqa: F811
@@ -256,7 +269,7 @@ def test_the_context_gives_today_with_its_weekday_and_no_list_of_days(tmp_path):
     acct = Accounts(Vault(tmp_path, os.urandom(32))).create("Fe")
     now = dt.datetime(2026, 11, 24, 15, 0, tzinfo=ZoneInfo("Europe/London"))  # a Tuesday
     block = context.context_block(acct, "Europe/London", "Home", now)
-    assert "Today: 24/11/2026, a Tuesday (Europe/London)." in block
+    assert "Today: 24/11/2026 (2026-11-24 in tools), a Tuesday (Europe/London)." in block
     assert "next 14 days" not in block and "Wed 25/11/2026" not in block
 
 

@@ -49,6 +49,26 @@ def test_a_tables_cells_stay_even_when_they_repeat():
     assert compact(table).splitlines() == ["1", "1", "Total £2"]
 
 
+WHATSAPP = """- grid "Chat list" [ref=e188]:
+  - row [ref=e418]:
+    - gridcell "Natalia Lavratti Friday Ok" [ref=e419]:
+      - generic [ref=e427] [cursor=pointer]:
+        - generic [ref=e430]: Natalia Lavratti
+        - generic [ref=e431]: Friday
+  - row "Sam Monday" [ref=e500]:
+    - link "Sam" [ref=e501] [cursor=pointer]
+  - generic "Archived" [ref=e172] [cursor=pointer]"""
+
+
+def test_a_named_element_the_page_makes_clickable_gets_its_reference():
+    """SPEC §3.4 "The page the model reads": WhatsApp's chat rows are grid cells; without their reference the model
+    spent 40 steps clicking text and screen positions (2026-11-29)."""
+    shown = compact(WHATSAPP).splitlines()
+    assert shown[0] == "[Natalia Lavratti Friday Ok](e419)"  # clickable through the box inside it
+    assert "[Archived](e172)" in shown  # [cursor=pointer] on itself
+    assert "[Sam](e501)" in shown and not any("(e500)" in line for line in shown)  # its link is the target
+
+
 def test_a_long_page_comes_in_parts_and_the_model_reads_on():
     items = "\n".join(f'- text: "Item {i}: £{i}.00 {"x" * 80}"' for i in range(PART_CHARS // 40))
     first, parts = view(page(items))

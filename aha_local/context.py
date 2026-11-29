@@ -21,6 +21,7 @@ stays, with its thinking and tool calls, and the full traffic remains in the tra
 from __future__ import annotations
 
 import datetime as dt
+import json
 import time
 from functools import cache
 from pathlib import Path
@@ -77,7 +78,10 @@ def context_block(account: Account, timezone: str, household: str, now: dt.datet
         # day changes the block from the date on, so the memory is read again once a day (SPEC §4).
         "<context>\n"
         f"You are talking with: {account.label} ({account.address.split(':', 1)[0]} chat). Household: {household}.\n"
-        f"Today: {now.strftime('%d/%m/%Y')}, a {now.strftime('%A')} ({timezone}).\n"
+        # The date also as tools take it, so a search's dates aren't converted in the model's head (2026-11-29: three
+        # calendar searches went to 2025).
+        f"Today: {now.strftime('%d/%m/%Y')} ({now.strftime('%Y-%m-%d')} in tools), a {now.strftime('%A')} "
+        f"({timezone}).\n"
         "\n"
         "What you remember about them (each fact approved by them):\n"
         f"{memory.for_context(account)}\n\n"
@@ -102,11 +106,11 @@ def topic_turns(turns: list[dict], topic: int) -> list[dict]:
     then the newest that fit. Where turns were left out, the first one after the gap says so, with how to read them
     (the harness's words, only when something was cut)."""
     mine = [t for t in turns if t.get("topic") == topic]
-    if estimate(mine) <= TURNS_BUDGET:
+    if cost(mine) <= TURNS_BUDGET:
         return mine
     first, rest = mine[:2], mine[2:]
     cut = 0
-    while rest and estimate(first + rest) > TURNS_BUDGET:
+    while rest and cost(first + rest) > TURNS_BUDGET:
         rest, cut = rest[2:], cut + 2
     if not rest:
         return first
@@ -131,7 +135,7 @@ def build(
         {"role": "user", "content": context_block(account, timezone, household, now)},
         {"role": "assistant", "content": "Understood."},
     ]
-    shown = [{"role": t["role"], "content": t["content"] + details_note(t)} for t in turns]
+    shown = [m for i, t in enumerate(turns) for m in shown_turn(t, i)]
     return head + shown + shorten_task(task, context_tokens * TASK_SHARE)
 
 
@@ -156,43 +160,75 @@ def _cut(text: object) -> str:
     return text if len(text) <= STEP_CHARS else text[:STEP_CHARS] + " …(cut)"
 
 
-def step_lines(step: dict) -> list[str]:
-    """One step of a request, as a later request reads it: a model call (its thinking, words and calls) or a tool
-    call's outcome (an error, what it changed). Tool results aren't kept (SPEC §4 "Request details")."""
-    if step.get("kind") == "model":
-        lines = [f"- thought: {_cut(step['reasoning'])}"] if step.get("reasoning") else []
-        if step.get("text") and step.get("calls"):  # a final call's words are the answer itself
-            lines.append(f"- wrote: {_cut(step['text'])}")
-        lines += [f"- called {c.get('name', '?')} {_cut(c.get('args'))}" for c in step.get("calls") or []]
-        return lines
-    if step.get("kind") == "tool":
-        lines = [f"  {step.get('name', '?')} failed: {_cut(step['error'])}"] if step.get("error") else []
-        return lines + [f"  did: {d}" for d in step.get("did") or []]
-    if step.get("kind") == "check":
-        return [f"- sha sent the draft back ({step.get('name', '')})"]
-    return []
+def _arguments(args: object) -> str:
+    """A call's arguments as JSON the chat template can read, each text cut and neutralised (a page's words may be
+    in them)."""
+    try:
+        value = json.loads(str(args or "{}"))
+    except ValueError:
+        value = {}
+    if not isinstance(value, dict):
+        value = {}
+    clean = {k: markers.neutralise(_cut(v)) if isinstance(v, str) else v for k, v in value.items()}
+    out = json.dumps(clean, ensure_ascii=False)
+    return out if len(out) <= STEP_CHARS * 2 else "{}"
 
 
-def details_note(turn: dict) -> str:
-    """An earlier request's details, after its answer (SPEC §4 "Request details"): its steps in order, thinking and
-    tool calls, what it changed. Without them an answer has no trace of where it came from: asked "how did you
-    find that out?" about a date found in an email, the model said it had made it up (2026-11-29)."""
-    steps = turn.get("steps")
-    if not isinstance(steps, list) or not steps:
-        return did_note(turn.get("record"))
-    groups = [step_lines(s) for s in steps if isinstance(s, dict)]
-    groups = [g for g in groups if g]
+def _calls(turn: dict, n: int) -> list[list[dict]]:
+    """An earlier request's tool-calling model calls as chat messages (SPEC §4 "Request details"): each an assistant
+    message with its calls, its thinking as its text, then one tool message per call: "[result not kept]", with
+    the error and what it changed. Model calls without tool calls (the answer, a draft sent back) aren't in it."""
+    groups: list[list[dict]] = []
+    pending: list[dict] = []  # the tool messages of the latest group, in call order
+    for k, step in enumerate(s for s in turn.get("steps") or [] if isinstance(s, dict)):
+        if step.get("kind") == "model" and step.get("calls"):
+            ids = [f"h{n}s{k}c{c}" for c in range(len(step["calls"]))]
+            words = "\n\n".join(_cut(step.get(f)) for f in ("reasoning", "text") if step.get(f))
+            pending = [{"role": "tool", "tool_call_id": i, "content": "[result not kept]"} for i in ids]
+            calls = [
+                {
+                    "id": i,
+                    "type": "function",
+                    "function": {"name": c.get("name", ""), "arguments": _arguments(c.get("args"))},
+                }
+                for i, c in zip(ids, step["calls"], strict=True)
+            ]
+            groups.append([{"role": "assistant", "content": markers.neutralise(words), "tool_calls": calls}, *pending])
+            pending = list(pending)
+        elif step.get("kind") == "tool" and pending:
+            m = pending.pop(0)
+            lines = [f"failed: {_cut(step['error'])}"] if step.get("error") else []
+            lines += [f"did: {d}" for d in step.get("did") or []]
+            if lines:
+                m["content"] = "[result not kept]\n" + markers.neutralise("\n".join(lines))
     kept, size = [], 0
     for g in reversed(groups):
-        size += sum(len(line) + 1 for line in g)
+        size += len(json.dumps(g, ensure_ascii=False))
         if kept and size > DETAILS_CHARS:
             break
         kept.insert(0, g)
-    head = [f"- ({len(groups) - len(kept)} earlier steps not shown)"] if len(kept) < len(groups) else []
-    body = "\n".join(head + [line for g in kept for line in g])
-    if not body:
-        return did_note(turn.get("record"))
-    return "\n\n[sha's record of this request:\n" + markers.neutralise(body) + "]"
+    if len(kept) < len(groups):
+        first = kept[0][1]
+        first["content"] = f"[{len(groups) - len(kept)} earlier steps of this request not shown]\n" + first["content"]
+    return kept
+
+
+def shown_turn(turn: dict, n: int) -> list[dict]:
+    """One kept turn as later requests see it. An answer comes after its request's tool calls, the way the model
+    made them, and alone in its own message: a "[sha's record …]" block written after the answer, in its message,
+    was copied by the model into an answer the person saw (2026-11-29). Without the calls an answer has no trace of
+    where it came from: asked "how did you find that out?" about a date found in an email, the model said it had
+    made it up (2026-11-29). A turn kept before its steps were shows its record (`did_note`)."""
+    if turn["role"] != "assistant":
+        return [{"role": turn["role"], "content": turn["content"]}]
+    if not turn.get("steps"):
+        return [{"role": "assistant", "content": turn["content"] + did_note(turn.get("record"))}]
+    return [m for g in _calls(turn, n) for m in g] + [{"role": "assistant", "content": turn["content"]}]
+
+
+def cost(turns: list[dict]) -> int:
+    """The kept turns' tokens as the model reads them, their tool calls included."""
+    return estimate([m for i, t in enumerate(turns) for m in shown_turn(t, i)])
 
 
 def shorten_task(task: list[dict], budget: float) -> list[dict]:

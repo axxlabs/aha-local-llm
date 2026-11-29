@@ -25,6 +25,7 @@ from .registry import Registry, Tool, ToolContext, ToolResult, params, string
 API = "https://www.googleapis.com/calendar/v3"
 OWN = {"", "primary", "main", "my calendar", "my own", "mine", "default", "your calendar", "personal"}
 MAX_EVENTS = 25
+SEARCH_SPAN = dt.timedelta(days=365)  # a search with words and no end: this far either side of its start
 MAX_TEXT = 4_000
 NO_CALENDAR = (
     "The calendar isn't connected for this person yet: their Google connection was made before sha could use "
@@ -195,14 +196,17 @@ async def calendar_list(args: dict, ctx: ToolContext) -> ToolResult:
     end = dates.when_of(args.get("end"), tz) if args.get("end") else None
     if isinstance(start, dt.date) and not isinstance(start, dt.datetime):
         start = dt.datetime.combine(start, dt.time(), tz)
-    if end is None:
+    words = " ".join(str(args.get("query", "") or "").split())
+    if end is None and words:  # a search: a year either side (one day found nothing for "natalia", 2026-11-29)
+        start, end = start - SEARCH_SPAN, start + SEARCH_SPAN
+    elif end is None:
         end = start + dt.timedelta(days=1)
     elif not isinstance(end, dt.datetime):
         end = dt.datetime.combine(end + dt.timedelta(days=1), dt.time(), tz)  # through the end of that day
     query = {"timeMin": start.isoformat(), "timeMax": end.isoformat(), "singleEvents": "true"}
     query |= {"orderBy": "startTime", "maxResults": MAX_EVENTS}
-    if text := " ".join(str(args.get("query", "") or "").split()):
-        query["q"] = text
+    if words:
+        query["q"] = words
     if args.get("calendar"):
         cal = await which(ctx, args.get("calendar"))
         cals = cal if isinstance(cal, ToolResult) else [cal]
@@ -403,7 +407,7 @@ def register(reg: Registry) -> None:
         Tool(
             "calendar_list",
             "The user's Google Calendars (all of them, or one of theirs by name): events from start to end (one "
-            "day if no end), optionally matching "
+            "day if no end; with words to match and no end, a year before and after start), optionally matching "
             "words. Returns ids, titles, times, places and guests. Use it for 'am I free…?', 'what's on…?', and "
             "before booking anything at a time.",
             params(

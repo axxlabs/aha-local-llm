@@ -17,6 +17,11 @@ def earlier_answers(llm) -> list[str]:
     return [m["content"] for m in llm.requests[-1]["messages"] if m["role"] == "assistant" and m.get("content")]
 
 
+def earlier_tool_messages(llm) -> list[str]:
+    """What earlier requests' tool calls show later ones (SPEC §4 "Request details"): never their results."""
+    return [m["content"] for m in llm.requests[-1]["messages"] if m["role"] == "tool"]
+
+
 async def test_a_fact_saved_before_the_request_stopped_is_known_to_the_next(agent, llm, chat, accounts):
     """Seen 2026-11-26: a fact saved, then the request ran on and stopped; its answer didn't say so, and the next
     two requests asked to save it again."""
@@ -41,10 +46,12 @@ async def test_a_fact_saved_before_the_request_stopped_is_known_to_the_next(agen
     llm.answer("Hello.")
     await say(agent, "hi")
     await settle(agent)
-    stopped = earlier_answers(llm)[-1]
-    assert stopped.startswith(messages.STOPPED)
-    assert f"  did: Saved [{saved['id']}]: Checks order history before adding to the basket" in stopped
-    assert "Carry on" not in stopped  # the advice to the model isn't part of what it did
+    assert earlier_answers(llm)[-1] == messages.STOPPED  # the answer alone in its message
+    saved_line = f"did: Saved [{saved['id']}]: Checks order history before adding to the basket"
+    tools = earlier_tool_messages(llm)
+    assert tools[0] == f"[result not kept]\n{saved_line}"  # what it changed, with the call that changed it
+    assert tools[1] == "[result not kept]"  # the call it stopped in
+    assert "Carry on" not in str(tools)  # the advice to the model isn't part of what it did
 
 
 async def test_what_was_declined_or_only_read_is_not_in_the_record(agent, llm, chat, accounts):
@@ -64,9 +71,10 @@ async def test_what_was_declined_or_only_read_is_not_in_the_record(agent, llm, c
     llm.answer("Hi.")
     await say(agent, "hi")
     await settle(agent)
-    shown = earlier_answers(llm)[-1]
-    assert "did:" not in shown  # nothing changed; its calls are in its details (SPEC §4 "Request details")
-    assert "- called look {}" in shown and "a page" not in shown  # the read is there, its result isn't
+    assert earlier_answers(llm)[-1] == "OK."
+    tools = earlier_tool_messages(llm)
+    assert tools[0] == "[result not kept]"  # the read is there, its result ("a page") isn't
+    assert "did:" not in str(tools)  # nothing changed
 
 
 async def test_a_record_line_hides_what_was_typed_on_a_sign_in_card(agent, llm, chat, accounts):

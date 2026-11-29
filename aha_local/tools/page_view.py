@@ -58,7 +58,8 @@ def compact(snapshot: str) -> str:
         recent.append(words.lower())
         del recent[:-RECENT]
 
-    for raw in snapshot.splitlines():
+    lines = snapshot.splitlines()
+    for n, raw in enumerate(lines):
         s = raw.strip()
         if not s.startswith("- "):
             continue
@@ -78,7 +79,11 @@ def compact(snapshot: str) -> str:
         text = (text or "").strip().strip('"')
         ref = r.group(1) if (r := re.search(r"\[ref=([^\]]+)\]", attrs or "")) else ""
         states = "".join(f" [{st}]" for st in STATES if f"[{st}" in (attrs or ""))
-        if role in ("cell", "gridcell", "columnheader", "rowheader"):  # a table's cells stay, repeats and all
+        if ref and name and role not in CLICKS | TOGGLES | INPUTS and pointer(lines, n, attrs or ""):
+            # A named element the page made clickable, whatever its role: WhatsApp's chat rows are grid cells, and
+            # without their reference the model clicked text and screen positions for 40 steps (2026-11-29).
+            add(f"[{name}]({ref}){states}", name, keep=True)
+        elif role in ("cell", "gridcell", "columnheader", "rowheader"):  # a table's cells stay, repeats and all
             add(name or text, name or text, keep=bool(name or text))
         elif role == "text":
             add(text, text)
@@ -99,6 +104,22 @@ def compact(snapshot: str) -> str:
         elif name and role not in QUIET:
             add(name, name)
     return "\n".join(out)
+
+
+POINTER = "[cursor=pointer]"
+
+
+def pointer(lines: list[str], n: int, attrs: str) -> bool:
+    """Whether line n's element is clickable: `[cursor=pointer]` on it, or on its first child when that is a box
+    with no name of its own (WhatsApp puts it on the box inside a chat's grid cell; a link inside a named row
+    keeps its own reference, so the row doesn't need one)."""
+    if POINTER in attrs:
+        return True
+    if n + 1 >= len(lines):
+        return False
+    here, below = lines[n], lines[n + 1]
+    deeper = len(below) - len(below.lstrip()) > len(here) - len(here.lstrip())
+    return deeper and re.match(r"- generic \[ref=[^\]]+\]", below.lstrip()) is not None and POINTER in below
 
 
 def view(text: str) -> tuple[str, list[str]]:
