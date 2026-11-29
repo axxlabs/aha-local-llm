@@ -61,3 +61,22 @@ def test_a_mail_file_with_one_connection_on_its_own_becomes_the_list(tmp_path):
     assert upgrade(v) == ["mail_connections"]
     assert v.read_json(acct.dir / "mail.json") == {"connections": [one]}
     assert version(tmp_path) == LATEST and upgrade(v) == []
+
+
+def test_topics_from_before_seen_have_everything_up_to_now_seen(tmp_path):
+    """m0014: no old topic shows a dot the day seen comes in; a new topic starts at 0."""
+    from aha_local import topics
+    from aha_local.accounts import Accounts
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    for _ in range(7):
+        acct.next_seq()
+    n = topics.new(acct)
+    data = v.read_json(acct.dir / "topics.json")
+    del data["topics"][str(n)]["seen"]
+    v.write_json(acct.dir / "topics.json", data)
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 13}))
+    assert upgrade(v) == ["topics_seen"]
+    assert topics.get(acct, n)["seen"] == 7
+    assert topics.get(acct, topics.new(acct))["seen"] == 0

@@ -94,6 +94,10 @@
     ],
     "topic_delete": [
       "topic"
+    ],
+    "seen": [
+      "topic",
+      "seq"
     ]
   },
   "computer": {
@@ -223,6 +227,10 @@
     ],
     "topic_idle": [
       "idle_after"
+    ],
+    "seen": [
+      "topic",
+      "seq"
     ]
   },
   "pairing": {

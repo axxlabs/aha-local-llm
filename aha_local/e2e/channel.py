@@ -601,6 +601,16 @@ class Channel:
             await browser.clear(r.account, via="settings")
         await r.reply({"t": "browser", "sites": await browser.listing(r.account) if browser is not None else []})
 
+    async def _seen(self, r: Request) -> None:
+        """The person saw a topic up to an item on this device (SPEC §4.1 "Seen"): kept with the topic, and every
+        device of theirs gets it, so a topic read on the phone has no dot on the desktop."""
+        n, seq = r.msg.get("topic"), r.msg.get("seq")
+        if not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in (n, seq)):
+            return
+        seen = topics.see(r.account, n, min(seq, r.account.seq))
+        if seen is not None:
+            await self.to_devices(r.account, {"t": "seen", "topic": n, "seq": seen})
+
     async def _connections(self, r: Request) -> None:
         """Settings → Connections (SPEC §7.4): what this person connected sha to. Addresses only, never a token."""
         if r.msg.get("t") == "email_disconnect":
@@ -787,6 +797,7 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "topic_run": Channel._topic,
     "topic_edit": Channel._topic,
     "topic_delete": Channel._topic,
+    "seen": Channel._seen,
     "browser_request": Channel._browser,
     "browser_forget": Channel._browser,
     "browser_clear": Channel._browser,

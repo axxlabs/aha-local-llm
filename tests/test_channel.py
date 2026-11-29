@@ -644,3 +644,26 @@ async def test_delete_topic_removes_its_messages_turns_and_memory_on_every_devic
     assert {t["topic"] for t in conv["turns"]} == {keep} and [e["n"] for e in conv["topics"]] == [keep]
     told = phone.inbox()[-1]
     assert told["t"] == "topic" and told["topic"] == gone and told["state"] == "deleted"
+
+
+async def test_seen_only_moves_on_and_every_device_gets_it(tmp_path):
+    """SPEC §4.1 "Seen": a topic seen on one device has no dot on the others; it's kept with the topic."""
+    from aha_local import topics
+
+    rig = Rig(tmp_path)
+    _, phone = await rig.pair()
+    await phone.send({"t": "hello", "name": "P"})
+    phone.inbox()
+    acct = rig.accounts.find("Ana")
+    n = topics.new(acct)
+    for _ in range(5):
+        acct.next_seq()
+    await phone.send({"t": "seen", "topic": n, "seq": 4})
+    assert phone.inbox() == [{"t": "seen", "topic": n, "seq": 4}]
+    await phone.send({"t": "seen", "topic": n, "seq": 2})  # an older mark from a slower device: it stays at 4
+    assert phone.inbox() == [{"t": "seen", "topic": n, "seq": 4}]
+    await phone.send({"t": "seen", "topic": n, "seq": 999})  # never past what exists
+    assert phone.inbox() == [{"t": "seen", "topic": n, "seq": acct.seq}]
+    await phone.send({"t": "seen", "topic": 404, "seq": 1})  # no such topic: nothing
+    assert phone.inbox() == []
+    assert topics.for_app(topics.get(acct, n))["seen"] == acct.seq

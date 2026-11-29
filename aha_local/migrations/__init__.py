@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import m0013_mail_connections
+from . import m0013_mail_connections, m0014_topics_seen
 
 if TYPE_CHECKING:
     from ..vault import Vault
@@ -49,7 +49,7 @@ def _of(module) -> Migration:
 # Storage version 12 is where every data folder starts (2026-11-29: the scripts 1–12 squashed before the first
 # release; they only upgraded development folders, all at 12). A new script is m0013_<what>.py, listed here.
 BASELINE = 12
-MIGRATIONS: tuple[Migration, ...] = tuple(_of(m) for m in (m0013_mail_connections,))
+MIGRATIONS: tuple[Migration, ...] = tuple(_of(m) for m in (m0013_mail_connections, m0014_topics_seen))
 LATEST = MIGRATIONS[-1].number if MIGRATIONS else BASELINE
 
 

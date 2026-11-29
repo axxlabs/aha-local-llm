@@ -56,7 +56,7 @@ def new(account, first: int = 0, title: str = "", now: float | None = None) -> i
     data = load(account)
     n = data["next"]
     ts = int(time.time() if now is None else now)
-    entry = {"n": n, "title": title[:MAX_TITLE], "first": first, "created": ts, "last": ts, "state": ""}
+    entry = {"n": n, "title": title[:MAX_TITLE], "first": first, "created": ts, "last": ts, "state": "", "seen": 0}
     data["topics"][str(n)] = entry
     data["next"] = n + 1
     save(account, data)
@@ -90,6 +90,13 @@ def route(account, wanted: object, first: int = 0) -> int:
     if isinstance(wanted, int) and not isinstance(wanted, bool) and get(account, wanted) is not None:
         return wanted
     return new(account, first)
+
+
+def see(account, n: int, seq: int) -> int | None:
+    """The person saw topic n up to item `seq` on one of their devices (SPEC §4.1 "Seen"): it only moves on. The new
+    mark, or None if there's no such topic."""
+    entry = update(account, n, lambda e: {**e, "seen": max(int(e.get("seen", 0)), seq)}, quiet=True)
+    return None if entry is None else int(entry["seen"])
 
 
 def touch(account, n: int, ts: float | None = None) -> None:
@@ -153,6 +160,7 @@ def for_app(entry: dict) -> dict:
         "title": entry.get("title", ""),
         "state": entry.get("state", ""),
         "last": entry.get("last", 0),
+        "seen": entry.get("seen", 0),
     }
     if entry.get("question"):
         out["question"] = entry["question"]
