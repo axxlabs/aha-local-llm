@@ -89,6 +89,15 @@ def made_up(url: str, seen: set[tuple]) -> bool:
     return k is not None and k not in seen and not is_home(url)
 
 
+def carries_data(url: str) -> bool:
+    """An address with a query or a fragment: `key=value` pairs (or any text) that go to the site when it opens."""
+    try:
+        p = urlsplit(url.strip())
+    except ValueError:
+        return True
+    return bool(p.query or p.fragment)
+
+
 def home(url: str) -> str:
     """The site's home page for an address: scheme and host, nothing after."""
     try:

@@ -5,6 +5,7 @@ import pytest
 from aha_local.policy.gate import Action, Facts, decide
 
 
+@pytest.mark.made_up_rule
 def test_every_card_says_why_in_code():
     """The (i) on a card: the rule that asked, decided and worded by code (SPEC §5.2, §7.4)."""
     from aha_local import approvals
@@ -18,6 +19,7 @@ def test_every_card_says_why_in_code():
         (Action("type", "waitrose.com"), plain, "type"),
         (Action("search", "google.com", "https://www.google.com/search?q=x"), plain, "search"),
         (Action("open", "x.com", "https://x.com/"), plain, "open"),
+        (Action("open", "x.com", "https://x.com/a?d=1"), plain, "made_up"),
         (Action("other", "x.com"), plain, "other"),
     ]
     for action, facts, why in cases:

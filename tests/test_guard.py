@@ -57,8 +57,8 @@ async def test_a_send_always_shows_a_card():
 @pytest.mark.open_rule
 async def test_opening_a_new_site_shows_its_address_and_runs_once_approved():
     c = ctx(Decision(True, ["https://example.com/"]))
-    url, action, refused = await guard.open_address(c, "https://example.com/", "fetch_url")
-    assert refused is None and action.kind == "open" and url == "https://example.com/"
+    url, verdict, refused = await guard.open_address(c, "https://example.com/", "fetch_url")
+    assert refused is None and verdict.outcome == "card" and not verdict.written and url == "https://example.com/"
     kind, title, values, _ = c.approvals.asked[0]
     assert (kind, title, values) == ("action", "Open example.com?", ["https://example.com/"])
 

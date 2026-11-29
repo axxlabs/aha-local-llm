@@ -47,8 +47,10 @@ class Facts:
 class Verdict:
     outcome: Outcome
     # run: "trusted" (audited); card: which rule asked (WHY, shown on the card's (i)); block: the reason;
-    # refuse: an address it may not open, said to the model ("made_up", "search")
+    # refuse: an address it may not open, said to the model ("search")
     why: str = ""
+    # open: the model wrote the address itself (it wasn't shown to the task): it opens only if it's valid
+    written: bool = False
 
 
 def decide(a: Action, f: Facts) -> Verdict:
@@ -76,19 +78,22 @@ def decide(a: Action, f: Facts) -> Verdict:
 
 def opening(a: Action, f: Facts) -> Verdict:
     """Opening an address (SPEC §5.2 rule 7), one rule: a search engine's results page is a search, done with
-    web_search; an address the task was shown opens; one the model put together is refused; a site's home page
-    opens on a trusted site or one already opened in the task, and otherwise asks once."""
+    web_search; an address the task was shown opens; one the model put together with data in it (a query or a
+    fragment) asks first, since opening it sends that data; any other address opens on a trusted site or one
+    already opened in the task, and otherwise asks once. One the model put together opens only if it's valid
+    (`written`: tools/guard.py `unless_valid`)."""
     if addresses.is_search(a.url):
         return Verdict("refuse", "search")
     if addresses.key(a.url) in f.shown:
         return Verdict("run")
-    if addresses.made_up(a.url, f.shown):
-        return Verdict("refuse", "made_up")
+    written = addresses.made_up(a.url, f.shown)
+    if written and addresses.carries_data(a.url):
+        return Verdict("card", "made_up", written=True)
     if a.site and a.site in f.trusted:
-        return Verdict("run", "trusted")
+        return Verdict("run", "trusted", written=written)
     if a.site in f.opened:
-        return Verdict("run")
-    return Verdict("card", "open")
+        return Verdict("run", written=written)
+    return Verdict("card", "open", written=written)
 
 
 # Why a card is shown: the rule that asked, for the person (the (i) on the card, SPEC §7.4). Code decides cards
@@ -107,6 +112,8 @@ WHY = {
     "search": "A web search sends its words to the search engine, so each search is shown to you first.",
     "open": "sha wants to open a site it hasn't opened in this task, so it's shown to you first. Links on pages it "
     "read, and sites already opened in this task, don't ask." + TRUST_HINT,
+    "made_up": "sha wrote this address itself (it isn't a link it read or one you sent), and the part after ? or # "
+    "goes to {site} when it opens. So it's shown to you first.",
     "other": "sha doesn't know yet whether this action sends anything out, so it asks first.",
 }
 

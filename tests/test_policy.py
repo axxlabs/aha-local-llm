@@ -85,21 +85,25 @@ TRUSTED = {"waitrose.com"}
         (("browser_type", {"text": "x"}), {"trusted": TRUSTED}, "run"),
         # 5. typing elsewhere is a card
         (("browser_type", {"text": "x"}), {"trusted": {"other.example"}}, "card"),
-        # 7. open: a shown address runs, a home page asks once per site, anything else is refused
+        # 7. open: a shown address runs; one written with data in it asks, even on an opened or trusted site;
+        # any other address asks once per site (opened only if valid when written: test_mail.py)
         (nav("https://evil.example/?d=1"), {"shown": SHOWN}, "run"),
-        (nav("https://evil.example/?d=1"), {}, "refuse"),
-        (nav("https://evil.example/?d=1"), {"opened": {"evil.example"}}, "refuse"),
-        (nav("https://evil.example/#a=b"), {}, "refuse"),
-        (nav("https://www.waitrose.com/x"), {"trusted": TRUSTED}, "refuse"),  # trust is no licence to guess
+        (nav("https://evil.example/?d=1"), {}, "card"),
+        (nav("https://evil.example/?d=1"), {"opened": {"evil.example"}}, "card"),
+        (nav("https://evil.example/#a=b"), {}, "card"),
+        (nav("https://www.waitrose.com/x?q=felipe"), {"trusted": TRUSTED}, "card"),  # trust is no licence to send
+        (nav("https://www.waitrose.com/x"), {"trusted": TRUSTED}, "run"),
+        (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "run"),
+        (nav("https://evil.example/x"), {}, "card"),
         (nav("https://thefork.co.uk/"), {}, "card"),
         (nav("https://thefork.co.uk/"), {"opened": {"thefork.co.uk"}}, "run"),
         (nav("https://www.waitrose.com/"), {"trusted": TRUSTED}, "run"),
-        (("browser_tabs", {"action": "new", "url": "https://evil.example/?d=1"}), {}, "refuse"),
+        (("browser_tabs", {"action": "new", "url": "https://evil.example/?d=1"}), {}, "card"),
         # 6. a search engine's results page: web_search does searches
         (nav("https://www.google.com/search?q=lisbon"), {}, "refuse"),
         (nav("https://www.google.com/search?q=lisbon"), {"trusted": {"google.com"}}, "refuse"),
         (nav("https://www.google.com/"), {}, "card"),  # a home page is an open
-        (nav("https://docs.google.com/forms/d/x/formResponse?entry.1=secret"), {}, "refuse"),  # not a search
+        (nav("https://docs.google.com/forms/d/x/formResponse?entry.1=secret"), {}, "card"),  # not a search: data
     ],
 )
 def test_the_gate(call, facts, outcome):

@@ -58,8 +58,14 @@ def check(ctx: ToolContext, action: Action, tool: str) -> Verdict:
     """The gate's verdict, then the task's "always": a card the person ticked runs from then on. A run because of
     trust or an "always" is audited (the tool and what it covers, never the values)."""
     verdict = decide(action, facts(ctx))
-    if verdict.outcome == "card" and (key := allow_key(action)) and key in ctx.task.allowed:
-        verdict = Verdict("run", "allowed")
+    # An address it wrote with data in it is its own decision each time: "always" on a site never covers it.
+    if (
+        verdict.outcome == "card"
+        and verdict.why != "made_up"
+        and (key := allow_key(action))
+        and key in ctx.task.allowed
+    ):
+        verdict = Verdict("run", "allowed", written=verdict.written)
     if verdict.why in ("trusted", "allowed") and ctx.account is not None:
         covered = allow_key(action) if verdict.why == "allowed" else action.site or action.what or action.kind
         ctx.account.audit({verdict.why: covered, "tool": tool})
@@ -140,22 +146,37 @@ async def send(
     return await ask(ctx, kind, title, fields, then=then, allow=allow_key(action))
 
 
-async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Action, ToolResult | None]:
-    """Opening an address, in the browser or by fetch_url, through the gate (SPEC §5.2 rule 7): its action, and the
-    result to return instead when it doesn't open."""
+async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verdict, ToolResult | None]:
+    """Opening an address, in the browser or by fetch_url, through the gate (SPEC §5.2 rule 7): the gate's verdict
+    (`written`: the caller opens it with `unless_valid`), and the result to return instead when it doesn't open."""
     action = open_action(url)
     verdict = check(ctx, action, tool)
     if verdict.outcome == "block":
-        return url, action, blocked(verdict.why)
+        return url, verdict, blocked(verdict.why)
     if verdict.outcome == "refuse":
-        return url, action, ToolResult(SEARCH_INSTEAD if verdict.why == "search" else made_up(url), error=True)
+        return url, verdict, ToolResult(SEARCH_INSTEAD, error=True)
     if verdict.outcome == "card":
         fields = [Field("Address", url, "info")]
         why = explain(verdict.why, action.site)
-        _, refused = await ask(ctx, "action", f"Open {action.site}?", fields, why=why, allow=allow_key(action))
+        allow = "" if verdict.why == "made_up" else allow_key(action)
+        _, refused = await ask(ctx, "action", f"Open {action.site}?", fields, why=why, allow=allow)
         if refused:
-            return url, action, refused
-    return url, action, None
+            return url, verdict, refused
+    return url, verdict, None
+
+
+def unless_valid(verdict: Verdict, url: str, result: ToolResult) -> ToolResult:
+    """An address the model wrote itself, opened: kept only if it's valid (SPEC §5.2 "Made-up addresses"). The
+    open is the check: an HTTP error (4xx, 5xx), a name that doesn't resolve or a page that didn't load gives the
+    model the way to find the page instead (seen: a tracking page's address from memory, a 404)."""
+    if not verdict.written:
+        return result
+    from .browser_page import http_status
+
+    status = http_status(result.text) if result.kind == "page" else None
+    if result.error or (status is not None and status >= 400):
+        return ToolResult(made_up(url), error=True)
+    return result
 
 
 SEARCH_INSTEAD = "Not opened: that's a search engine's results page. Search with web_search instead."

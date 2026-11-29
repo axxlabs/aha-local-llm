@@ -29,12 +29,17 @@ HEADERS = {
 }
 
 
-async def gated_open(ctx: ToolContext, url: str) -> tuple[str, ToolResult | None]:
-    """fetch_url's address through the gate (SPEC §5.2): the address to read, or the result to return."""
-    url, _, refused = await guard.open_address(ctx, url, "fetch_url")
-    if refused is None:
+async def fetch_url(args: dict, ctx: ToolContext) -> ToolResult:
+    """fetch_url's address through the gate (SPEC §5.2), then read; one the model wrote itself is kept only if it's
+    valid (guard.unless_valid)."""
+    url = str(args.get("url", "")).strip()
+    url, verdict, refused = await guard.open_address(ctx, url, "fetch_url")
+    if refused:
+        return refused
+    result = guard.unless_valid(verdict, url, await read(url, ctx))
+    if not result.error:
         guard.opened(ctx, url)
-    return url, refused
+    return result
 
 
 async def web_search(args: dict, ctx: ToolContext) -> ToolResult:
@@ -118,11 +123,8 @@ async def read_with_browser(url: str, ctx: ToolContext, why: str) -> ToolResult:
     return result
 
 
-async def fetch_url(args: dict, ctx: ToolContext) -> ToolResult:
-    url = str(args.get("url", "")).strip()
-    url, refused = await gated_open(ctx, url)
-    if refused:
-        return refused
+async def read(url: str, ctx: ToolContext) -> ToolResult:
+    """An address that passed the gate, read: plain HTTP first, the browser when the site needs one."""
     page = None
     for _ in range(MAX_REDIRECTS + 1):
         _, why = check_url(url)
