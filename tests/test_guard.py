@@ -36,7 +36,7 @@ class Approvals:
     def __init__(self, answer: Decision) -> None:
         self.answer, self.asked = answer, []
 
-    async def ask(self, account, kind, title, fields, image=None, why="", always=False):
+    async def ask(self, account, kind, title, fields, image=None, why="", always=False, always_for=""):
         self.asked.append((kind, title, [f.value for f in fields], why))
         return self.answer
 
@@ -89,3 +89,13 @@ async def test_always_allow_covers_the_same_action_for_the_rest_of_the_request()
     # Chats are user-driven (policy/chats.py): no "always" for a message whose chat the page didn't name, or typing
     # on a chat site
     assert guard.allow_key(Action("send", "linkedin.com")) == guard.allow_key(Action("type", "whatsapp.com")) == ""
+
+
+def test_an_always_tick_names_what_it_covers():
+    """SPEC §5.3: an open card's tick reads "Always allow for this topic for <site>"; the words are the app's."""
+    from aha_local.approvals import Pending, card
+
+    p = Pending("ab12", None, "action", "Open fedex.com?", [], None, None, always=True, always_for="fedex.com")
+    assert card(p)["always"] is True and card(p)["always_for"] == "fedex.com"
+    p.always_for = ""
+    assert "always_for" not in card(p)

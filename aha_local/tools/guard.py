@@ -58,13 +58,7 @@ def check(ctx: ToolContext, action: Action, tool: str) -> Verdict:
     """The gate's verdict, then the task's "always": a card the person ticked runs from then on. A run because of
     trust or an "always" is audited (the tool and what it covers, never the values)."""
     verdict = decide(action, facts(ctx))
-    # An address it wrote with data in it is its own decision each time: "always" on a site never covers it.
-    if (
-        verdict.outcome == "card"
-        and verdict.why != "made_up"
-        and (key := allow_key(action))
-        and key in ctx.task.allowed
-    ):
+    if verdict.outcome == "card" and (key := allow_key(action)) and key in ctx.task.allowed:
         verdict = Verdict("run", "allowed", written=verdict.written)
     if verdict.why in ("trusted", "allowed") and ctx.account is not None:
         covered = allow_key(action) if verdict.why == "allowed" else action.site or action.what or action.kind
@@ -113,12 +107,14 @@ async def ask(
     why: str = "",
     declined: str = "",
     allow: str = "",
+    allow_for: str = "",
 ) -> tuple[Decision, ToolResult | None]:
     """Show a card. (decision, None) when approved; (decision, the result to return) when not. `why`: the gate's
     reason, for the card's (i) (policy.gate.explain); without it, the kind's own (approvals.KINDS). `allow`: the
     action's `allow_key`, for the card's "Always allow for this task" tick (none on cards the person fills in:
-    a sign-in, a human check)."""
-    decision = await ctx.approvals.ask(ctx.account, kind, title, fields, image, why=why, always=bool(allow))
+    a sign-in, a human check); `allow_for`: what it covers, named on the tick (a site)."""
+    named = {"always_for": allow_for} if allow_for else {}
+    decision = await ctx.approvals.ask(ctx.account, kind, title, fields, image, why=why, always=bool(allow), **named)
     if decision.approved and decision.always and allow:
         remember(ctx, allow)
     return decision, (None if decision.approved else stopped(decision, then, declined))
@@ -158,8 +154,10 @@ async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verd
     if verdict.outcome == "card":
         fields = [Field("Address", url, "info")]
         why = explain(verdict.why, action.site)
-        allow = "" if verdict.why == "made_up" else allow_key(action)
-        _, refused = await ask(ctx, "action", f"Open {action.site}?", fields, why=why, allow=allow)
+        allow = allow_key(action)  # the site: every address on it, data and all, for the rest of the topic
+        _, refused = await ask(
+            ctx, "action", f"Open {action.site}?", fields, why=why, allow=allow, allow_for=action.site
+        )
         if refused:
             return url, verdict, refused
     return url, verdict, None

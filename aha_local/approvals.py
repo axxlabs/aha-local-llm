@@ -57,6 +57,7 @@ class Pending:
     future: asyncio.Future
     why: str = ""  # why this card is shown (the (i)); "" → the kind's own reason (KINDS)
     always: bool = False  # it offers "Always allow for this topic" (an action's card; not one the person fills in)
+    always_for: str = ""  # what the tick covers, named on it: a site ("Always allow for this topic for x.com")
 
 
 class Out(Protocol):
@@ -166,6 +167,8 @@ def card(p: Pending) -> dict:
         out["why"] = why
     if p.always:  # the tick's words are the app's: "Always allow for this topic" (SPEC §5.3)
         out["always"] = True
+        if p.always_for:
+            out["always_for"] = p.always_for
     return out
 
 
@@ -209,11 +212,13 @@ class Approvals:
         image: Image | None = None,
         why: str = "",
         always: bool = False,
+        always_for: str = "",
     ) -> Decision:
         p = Pending(
             secrets.token_hex(4), account, kind, title, fields, image, asyncio.get_running_loop().create_future()
         )
         p.why, p.always = why, always and not KINDS.get(kind, KINDS["action"]).open_inputs
+        p.always_for = always_for if p.always else ""
         self._pending[account.address] = p
         account.audit(
             {"approval": p.id, "kind": kind, "title": title, "asked": masked(fields, [f.value for f in fields])}

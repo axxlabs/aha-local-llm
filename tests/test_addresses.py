@@ -97,10 +97,12 @@ async def test_an_address_the_model_wrote_opens_only_if_it_is_valid(accounts, co
         assert result.error and ("browser_navigate", {"url": url}) not in ctx.browser.calls
     assert [a.title for a in approvals.asked] == ["Open fedex.com?", "Open news.example?"]
     assert "the part after ? or #" in approvals.asked[0].why
-    ctx.task.allowed.add("open:fedex.com")  # "always" ticked on opening the site: no licence to send data
-    url = "https://www.fedex.com/en-gb/tracking?track-numbers=1"
-    assert (await make_handler("browser_navigate")({"url": url}, ctx)).error and len(approvals.asked) == 3
-    approvals.asked.pop()
+    assert [a.always_for for a in approvals.asked] == ["fedex.com", "news.example"]  # "…for this topic for <site>"
+    ctx.task.allowed.add("open:fedex.com")  # "Always allow" ticked for the site in this topic: all of it opens
+    for url in ("https://www.fedex.com/en-gb/tracking?track-numbers=1", "https://www.fedex.com/en-gb/missing?x=1"):
+        result = await make_handler("browser_navigate")({"url": url}, ctx)
+        assert ("browser_navigate", {"url": url}) in ctx.browser.calls and len(approvals.asked) == 2
+    assert result.error and result.text.startswith("Not opened:")  # still checked
     # A search engine's results page: web_search does searches.
     url = "https://www.google.com/search?q=fedex+tracking"
     result = await make_handler("browser_navigate")({"url": url}, ctx)
