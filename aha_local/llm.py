@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -89,6 +90,7 @@ class Model(Protocol):
     def paused(self, who: str) -> contextlib.AbstractAsyncContextManager: ...
     def wrote(self, who: str) -> None: ...
     def queued(self, who: str) -> bool: ...
+    async def context_tokens(self, cap: int) -> int: ...
 
 
 class LLM:
@@ -105,6 +107,7 @@ class LLM:
         self.turn_owner: str | None = None  # whose task holds the model now (SPEC §3.3)
         self.slots: Slots | None = None  # read from the server on the first call (SPEC §3.2 "Cache slots")
         self.last_wrote: dict[str, float] = {}  # person → when they last wrote: who keeps a slot
+        self.contexts: dict[str, int] = {}  # model → its context size, from its preset (SPEC §3.2)
 
     async def _slots(self) -> Slots:
         """The server's slots, asked once; until it answers (the model still loading), the server chooses."""
@@ -124,6 +127,22 @@ class LLM:
     def wrote(self, who: str) -> None:
         """The person sent a message: their slot is the newest one to keep."""
         self.last_wrote[who] = time.monotonic()
+
+    async def context_tokens(self, cap: int) -> int:
+        """How many tokens the current model's context holds, at most `cap`: each preset of models.ini sets its own
+        (a model that only fits on the card with a shorter one). Read from the server's preset list, which names
+        every preset loaded or not; until it answers, `cap`."""
+        if self.model not in self.contexts:
+            try:
+                r = await self.client.get(f"{self.url}/models", timeout=10)
+                for m in r.json().get("data", []):
+                    if isinstance(m, dict) and m.get("id") == self.model:
+                        found = re.search(r"^ctx-size = (\d+)$", (m.get("status") or {}).get("preset", ""), re.M)
+                        if found:
+                            self.contexts[self.model] = int(found.group(1))
+            except (httpx.HTTPError, ValueError, AttributeError):
+                pass
+        return min(cap, self.contexts.get(self.model, cap))
 
     def forget_slots(self) -> None:
         """Another model is loaded: its slots start empty, and may be a different number."""

@@ -596,7 +596,7 @@ class Agent:
             account.transcript({"kind": "answer", "text": answer, **({"ended": ended} if ended else {})})
             context.record_turn(account, topic, asked, answer, record, steps)
             if topic and (used := self.session(account).last_tokens):
-                topics.set_used(account, topic, used, self.config.context_tokens)
+                topics.set_used(account, topic, used, await self.llm.context_tokens(self.config.context_tokens))
             # The task's last request, still cached in the person's slot: the topic's title and memory entry are
             # asked at its end, so they cost only their own words (SPEC §3.2 "Cache slots", §5.4, §7.4).
             prompt, self.session(account).last_prompt = self.session(account).last_prompt, None
@@ -734,7 +734,7 @@ class Agent:
                 task,
                 self.config.timezone,
                 self.config.household_name,
-                self.config.context_tokens,
+                await self.llm.context_tokens(self.config.context_tokens),
                 topic=topic,
                 model=self.llm.model,
             )

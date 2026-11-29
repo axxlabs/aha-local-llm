@@ -8,8 +8,9 @@ Each choice is a preset of `deploy/models.ini`, and `aha models` downloads them 
 | **Qwen3.6 35B** (default) | `Qwen3.6-35B-A3B-UD-Q4_K_XL` (22 GB) + vision 0.9 GB | Best answers; on a 16 GB card part of it runs from RAM |
 | Qwen3.5 9B | `Qwen3.5-9B-UD-Q6_K_XL` (8.8 GB) + vision 0.9 GB | Fits on the card: ~6,000 tok/s prompt, ~83 tok/s generation |
 | Qwen3.6 35B, 3-bit | `Qwen3.6-35B-A3B-UD-IQ3_XXS` (13.2 GB) + the same vision file | Being tried |
-| Gemma 4 26B | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL` (14.2 GB) + vision 1.2 GB | Being tried; Apache-2.0, 4B active |
+| Gemma 4 26B | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL` (14.2 GB) + vision 1.2 GB | Tried 2026-11-29: answers were poor; Apache-2.0, 4B active |
 | Gemma 4 12B | `gemma-4-12B-it-qat-UD-Q4_K_XL` (6.7 GB) + vision 0.2 GB | Being tried; Apache-2.0 |
+| Qwen3.8 27B | `Qwen3.8-27B-UD-IQ3_S` (12.0 GB) + vision 0.9 GB | Being tried; Apache-2.0, dense; 64k context so it all fits on the card |
 | Qwen3.8 Flash Next | `Qwen3.8-Flash-Next-UD-IQ4_XS/` (95 GB, four parts) + vision 0.9 GB | Not in `aha models`: download by hand; ~6 tok/s here |
 
 Measured on the reference host (RTX 5080 16 GB, 125 GB RAM, Ryzen 7 5700X3D), llama.cpp with `--fit on` and a

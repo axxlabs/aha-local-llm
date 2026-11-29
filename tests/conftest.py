@@ -81,6 +81,9 @@ class FakeLLM:
     def paused(self, who):
         return contextlib.nullcontext()
 
+    async def context_tokens(self, cap: int) -> int:
+        return cap
+
     def wrote(self, who) -> None:
         pass
 

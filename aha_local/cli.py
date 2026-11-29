@@ -691,6 +691,8 @@ MODEL_FILES = {
     "gemma-4-26B-A4B-mmproj-F16.gguf": "https://huggingface.co/unsloth/gemma-4-26B-A4B-it-qat-GGUF/resolve/main/mmproj-F16.gguf",
     "gemma-4-12B-it-qat-UD-Q4_K_XL.gguf": "https://huggingface.co/unsloth/gemma-4-12B-it-qat-GGUF/resolve/main/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
     "gemma-4-12B-mmproj-F16.gguf": "https://huggingface.co/unsloth/gemma-4-12B-it-qat-GGUF/resolve/main/mmproj-F16.gguf",
+    "Qwen3.8-27B-UD-IQ3_S.gguf": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-IQ3_S.gguf",
+    "Qwen3.8-27B-mmproj-F16.gguf": "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-F16.gguf",
 }
 
 

@@ -131,3 +131,21 @@ async def test_a_task_stopped_on_a_card_does_not_wait_for_another_task():
     other.set()
     await h
     assert not llm.lock.locked()
+
+
+async def test_each_model_s_context_is_its_preset_s_capped_by_the_config():
+    def server(request: httpx.Request) -> httpx.Response:
+        data = [
+            {"id": "small", "status": {"value": "unloaded", "preset": "[small]\nctx-size = 65536\nfit = on\n"}},
+            {"id": "big", "status": {"value": "loaded", "preset": "[big]\nctx-size = 262144\n"}},
+            {"id": "plain", "status": {"value": "unloaded", "preset": "[plain]\nfit = on\n"}},
+        ]
+        return httpx.Response(200, json={"data": data})
+
+    llm = LLM("http://llm/v1", "small")
+    llm.client = httpx.AsyncClient(transport=httpx.MockTransport(server))
+    assert await llm.context_tokens(131072) == 65536  # read even before it's loaded
+    llm.model = "big"
+    assert await llm.context_tokens(131072) == 131072  # never more than the agent is set for
+    llm.model = "plain"
+    assert await llm.context_tokens(131072) == 131072  # no size in the preset: the agent's
