@@ -95,6 +95,7 @@ class TaskState:
     # check_result refuses.
     report: dict | None = None
     skills: set[str] = field(default_factory=set)  # skills read or added in this run (aha_local/skills.py)
+    photos: list[Image] = field(default_factory=list)  # photos the person sent in this run, in order ("photo 1")
 
 
 @dataclass

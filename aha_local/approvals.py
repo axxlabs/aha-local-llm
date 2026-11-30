@@ -105,6 +105,23 @@ KINDS = {
         ("Delete it", "Edit", "Keep it"),
         "Deleting a calendar event always asks first: it can't be undone, and the people invited may be told.",
     ),
+    "email_change": Kind(
+        "✉️",
+        ("Do it", "Edit", "Don't"),
+        "Changing your emails (archiving, labels, read or not, spam, the trash) always asks first, with the emails "
+        "it changes.",
+    ),
+    "drive": Kind(
+        "📄",
+        ("Save", "Edit", "Don't"),
+        "Changing your Drive always asks first: sha shows exactly what it will write and where, and whether others "
+        "can see the file. You can change it before it's saved.",
+    ),
+    "drive_trash": Kind(
+        "📄",
+        ("Move to trash", "Edit", "Keep it"),
+        "Moving a file to the trash asks first. Drive keeps it in the trash for 30 days, then it's gone.",
+    ),
     "task": Kind(
         "⏳",
         ("Start", "Edit", "Don't"),

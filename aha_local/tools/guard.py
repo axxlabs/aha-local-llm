@@ -128,6 +128,7 @@ async def send(
     then: str = "",
     to: list[str] | None = None,
     what: str = "",
+    image: Image | None = None,
 ) -> tuple[Decision, ToolResult | None]:
     """Something that goes out in the person's name or changes what they keep (an email, an event, a memory, a
     topic deferred): a `send` for the gate (SPEC §5.2 rule 2), always a card, trusted or not, unless the person
@@ -139,7 +140,7 @@ async def send(
         return Decision(False, reason="blocked"), blocked(verdict.why)
     if verdict.outcome == "run":
         return Decision(True, [f.value for f in fields]), None
-    return await ask(ctx, kind, title, fields, then=then, allow=allow_key(action))
+    return await ask(ctx, kind, title, fields, image, then=then, allow=allow_key(action))
 
 
 async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verdict, ToolResult | None]:

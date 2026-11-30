@@ -68,6 +68,9 @@ class FakeGoogle:
         self.sent_from: list[str] = []  # the access token each send used: which mailbox
         self.revoked: list[str] = []
         self.requests: list[httpx.Request] = []
+        self.labels: list[dict] = [{"id": "Label_1", "name": "Bills"}]
+        self.changed: list[tuple[str, dict]] = []  # batchModify, trash and untrash: path and body
+        self.read_only = False  # a token from before sha could change emails
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -99,6 +102,7 @@ class FakeGoogle:
                 json={
                     "id": path.split("/")[2],
                     "threadId": m["threadId"],
+                    "labelIds": ["INBOX", "UNREAD", "Label_1", "CATEGORY_UPDATES"],
                     "snippet": m["snippet"],
                     "payload": {
                         "mimeType": "multipart/mixed",
@@ -110,6 +114,19 @@ class FakeGoogle:
                     },
                 },
             )
+        if path == "/labels" and request.method == "GET":
+            return httpx.Response(200, json={"labels": [{"id": "INBOX", "name": "INBOX"}, *self.labels]})
+        if path == "/labels" and request.method == "POST":
+            made = {"id": f"Label_{len(self.labels) + 1}", "name": json.loads(request.content)["name"]}
+            self.labels.append(made)
+            return httpx.Response(200, json=made)
+        if path == "/messages/batchModify" or path.endswith(("/trash", "/untrash")):
+            if self.read_only:
+                return httpx.Response(
+                    403, json={"error": {"message": "Request had insufficient authentication scopes."}}
+                )
+            self.changed.append((path, json.loads(request.content) if request.content else {}))
+            return httpx.Response(200, json={} if path.endswith("batchModify") else {"id": path.split("/")[2]})
         if path in ("/messages/send", "/drafts") and request.method == "POST":
             self.sent.append((path, json.loads(request.content)))
             self.sent_from.append(request.headers.get("authorization", "").removeprefix("Bearer "))
@@ -374,3 +391,63 @@ async def test_a_search_is_googles_own_page_read_in_the_browser(two, config):
     assert result.text.startswith("Google's results for “drive time”")
     assert "## 11 min (3.4 km)" in result.text and "[Directions](e6)" in result.text
     assert "google.com" in ctx.task.opened_sites
+
+
+async def test_search_shows_each_emails_labels(google, two, config):
+    found = await call("email_search", {"query": "booking"}, ctx_for(two[0], config))
+    assert "  Labels: Inbox, Unread, Bills\n" in found.text and "CATEGORY" not in found.text
+
+
+async def test_archiving_is_a_card_listing_the_emails(google, two, config):
+    approvals = FakeApprovals(Decision(True))
+    result = await mail.email_change({"ids": "m1fe0001", "change": "archive"}, ctx_for(two[0], config, approvals))
+    card = approvals.asked[0]
+    assert card.kind == "email_change" and card.title == "Archive this email?"
+    assert card.fields == [("Emails", "Fictional Bistro <hello@bistro.example>: Booking confirmed", "info")]
+    assert google.changed == [
+        ("/messages/batchModify", {"ids": ["m1fe0001"], "addLabelIds": [], "removeLabelIds": ["INBOX"]})
+    ]
+    assert result.text == "Archive: 1 email." and result.did
+
+
+async def test_labels_by_name_and_a_new_one_is_made(google, two, config):
+    approvals = FakeApprovals(Decision(True, values=["Bills"]), Decision(True, values=["Receipts"]))
+    ctx = ctx_for(two[0], config, approvals)
+    await mail.email_change({"ids": "m1fe0001", "change": "label", "label": "bills"}, ctx)
+    assert approvals.asked[0].title == "Label “bills” on this email?"
+    assert google.changed[-1][1]["addLabelIds"] == ["Label_1"]
+    made = await mail.email_change({"ids": "m1fe0001", "change": "label", "label": "Receipts"}, ctx)
+    assert google.changed[-1][1]["addLabelIds"] == ["Label_2"] and "(A new label.)" in made.text
+
+
+async def test_trash_spam_and_read(google, two, config):
+    approvals = FakeApprovals(Decision(True), Decision(True), Decision(True))
+    ctx = ctx_for(two[0], config, approvals)
+    await mail.email_change({"ids": "m1fe0001", "change": "trash"}, ctx)
+    assert google.changed[-1] == ("/messages/m1fe0001/trash", {})
+    await mail.email_change({"ids": "m1fe0001", "change": "spam"}, ctx)
+    assert google.changed[-1][1] == {"ids": ["m1fe0001"], "addLabelIds": ["SPAM"], "removeLabelIds": ["INBOX"]}
+    await mail.email_change({"ids": "m1fe0001", "change": "read"}, ctx)
+    assert google.changed[-1][1]["removeLabelIds"] == ["UNREAD"]
+
+
+async def test_changing_emails_refuses_bad_input_and_other_peoples_ids(google, two, config):
+    approvals = FakeApprovals()
+    ctx = ctx_for(two[0], config, approvals)
+    assert (await mail.email_change({"ids": "m1fe0001", "change": "delete_forever"}, ctx)).error
+    assert (await mail.email_change({"ids": "m1fe0001", "change": "label"}, ctx)).error
+    theirs = await mail.email_change({"ids": "m2hb0001", "change": "archive"}, ctx)
+    assert theirs.error and "Private" not in theirs.text
+    assert not approvals.asked and not google.changed
+
+
+async def test_a_declined_change_changes_nothing(google, two, config):
+    result = await mail.email_change({"ids": "m1fe0001", "change": "archive"}, ctx_for(two[0], config))
+    assert result.error and not google.changed
+
+
+async def test_without_the_permission_it_says_to_connect_again(google, two, config):
+    google.read_only = True
+    approvals = FakeApprovals(Decision(True))
+    result = await mail.email_change({"ids": "m1fe0001", "change": "archive"}, ctx_for(two[0], config, approvals))
+    assert result.error and "aha mail connect" in result.text

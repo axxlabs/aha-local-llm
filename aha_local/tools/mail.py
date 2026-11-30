@@ -125,6 +125,7 @@ async def email_search(args: dict, ctx: ToolContext) -> ToolResult:
         except NotConnected:
             failed.append(conn["email"])
             continue
+        names = await label_names(ctx, conn)
         for m in found.get("messages", [])[:count]:
             msg = await gmail(
                 ctx,
@@ -135,9 +136,11 @@ async def email_search(args: dict, ctx: ToolContext) -> ToolResult:
             )
             h = _headers(msg)
             where = f"  Mailbox: {conn['email']}\n"  # always: the answer says which account (SPEC §3.4)
+            tags = labels_line(msg.get("labelIds", []), names)
             lines.append(
                 f"[{shown_id(ctx.account, conn, m['id'])}] {h.get('date', '')}\n{where}  From: {h.get('from', '')}\n"
-                f"  To: {h.get('to', '')}\n  Subject: {h.get('subject', '')}\n  {unescape(msg.get('snippet', ''))}"
+                f"  To: {h.get('to', '')}\n  Subject: {h.get('subject', '')}\n{tags}"
+                f"  {unescape(msg.get('snippet', ''))}"
             )
     if failed and len(failed) == len(conns):
         return ToolResult(NOT_CONNECTED, error=True)
@@ -283,6 +286,153 @@ def _compose(kind: str):
 email_send = _compose("email")
 email_draft = _compose("draft")
 
+# ---- changing emails: archive, read or not, star, important, spam, trash, labels (a send: always a card)
+
+SYSTEM = {  # Gmail's own labels, as people call them
+    "INBOX": "Inbox",
+    "UNREAD": "Unread",
+    "STARRED": "Starred",
+    "IMPORTANT": "Important",
+    "SPAM": "Spam",
+    "TRASH": "Trash",
+    "SENT": "Sent",
+    "DRAFT": "Draft",
+}
+HIDDEN = ("CATEGORY_", "CHAT")  # Gmail's tabs and chats: not worth a word in a result
+# What each change does to an email's labels: (add, remove), and its card's title
+CHANGES = {
+    "archive": ((), ("INBOX",), "Archive"),
+    "inbox": (("INBOX",), (), "Move back to the inbox"),
+    "read": ((), ("UNREAD",), "Mark as read"),
+    "unread": (("UNREAD",), (), "Mark as unread"),
+    "star": (("STARRED",), (), "Star"),
+    "unstar": ((), ("STARRED",), "Unstar"),
+    "important": (("IMPORTANT",), (), "Mark as important"),
+    "not_important": ((), ("IMPORTANT",), "Mark as not important"),
+    "spam": (("SPAM",), ("INBOX",), "Report as spam"),
+    "not_spam": (("INBOX",), ("SPAM",), "Move out of spam"),
+    "trash": ((), (), "Move to the trash"),
+    "untrash": ((), (), "Take out of the trash"),
+    "label": ((), (), "Label"),
+    "unlabel": ((), (), "Take the label off"),
+}
+MAX_CHANGE = 50
+LABEL_NAME = re.compile(r"[^\n\r]{1,225}")
+
+
+async def labels_of(ctx: ToolContext, conn: dict) -> list[dict]:
+    try:
+        return (await gmail(ctx, "GET", "/labels", conn)).get("labels", [])
+    except (httpx.HTTPError, NotConnected):
+        return []
+
+
+async def label_names(ctx: ToolContext, conn: dict) -> dict[str, str]:
+    return {lab["id"]: SYSTEM.get(lab["id"], lab.get("name", "")) for lab in await labels_of(ctx, conn)}
+
+
+def labels_line(ids: list[str], names: dict[str, str]) -> str:
+    shown = [names.get(i, SYSTEM.get(i, i)) for i in ids if not i.startswith(HIDDEN)]
+    return f"  Labels: {', '.join(shown)}\n" if shown else ""
+
+
+async def email_change(args: dict, ctx: ToolContext) -> ToolResult:
+    if not connections(ctx.account):
+        return ToolResult(NOT_CONNECTED, error=True)
+    change = str(args.get("change", "") or "").strip().lower().replace(" ", "_").replace("-", "_")
+    if change not in CHANGES:
+        return ToolResult(f"change must be one of: {', '.join(CHANGES)}.", error=True)
+    raw = [i for i in re.split(r"[,\s]+", str(args.get("ids", "") or "")) if i]
+    if not raw or len(raw) > MAX_CHANGE:
+        return ToolResult(f"Give 1 to {MAX_CHANGE} message ids from email_search, comma-separated.", error=True)
+    refs = [message_ref(ctx.account, i) for i in raw]
+    if None in refs:
+        return ToolResult("Give message ids from email_search, exactly as shown.", error=True)
+    label = " ".join(str(args.get("label", "") or "").split())
+    if change in ("label", "unlabel") and not LABEL_NAME.fullmatch(label):
+        return ToolResult("Give the label's name, e.g. 'Bills' or 'Home/Insurance'.", error=True)
+    several = len(connections(ctx.account)) > 1
+    listed, by_box = [], {}
+    for conn, mid in refs:
+        try:
+            msg = await gmail(
+                ctx,
+                "GET",
+                f"/messages/{mid}",
+                conn,
+                params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
+            )
+        except NotConnected:
+            return ToolResult(NOT_CONNECTED, error=True)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in (400, 404):
+                return ToolResult(f"There's no email {mid}. Use email_search to find ids.", error=True)
+            raise
+        h = _headers(msg)
+        box = f" ({conn['email']})" if several else ""
+        listed.append(f"{h.get('from', '')}: {h.get('subject', '(no subject)')}{box}")
+        by_box.setdefault(conn["email"], (conn, []))[1].append(mid)
+    add, remove, verb = CHANGES[change]
+    title = f"{verb}" + (f" “{label}”" if label and change in ("label", "unlabel") else "")
+    title += " on" if change == "label" else (" from" if change == "unlabel" else "")
+    title += f" {'this email' if len(listed) == 1 else f'these {len(listed)} emails'}?"
+    fields = [Field("Emails", "\n".join(listed), "info")]
+    if change in ("label", "unlabel"):
+        fields.append(Field("Label", label))
+    decision, refused = await guard.send(ctx, "email_change", title, fields, what=f"email_{change}")
+    if refused:
+        return refused
+    if change in ("label", "unlabel"):
+        label = " ".join(decision.values[-1].split())
+        if not LABEL_NAME.fullmatch(label):
+            return ToolResult("Not changed: the label's name is empty. Ask the user.", error=True)
+    try:
+        made = await _modify(ctx, by_box, change, add, remove, label)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 403 and "insufficient" in e.response.text.lower():
+            return ToolResult(NO_MODIFY, error=True)
+        return ToolResult(f"Gmail answered HTTP {e.response.status_code}; nothing more was changed.", error=True)
+    n = f"{len(listed)} email{'s' if len(listed) > 1 else ''}"
+    done = f"{verb}" + (f" “{label}”" if change in ("label", "unlabel") else "") + f": {n}."
+    done += " (A new label.)" if made else ""
+    return ToolResult(done, did=done)
+
+
+async def _modify(ctx: ToolContext, by_box: dict, change: str, add, remove, label: str) -> bool:
+    """The change, mailbox by mailbox. True when it made a new label."""
+    made = False
+    for conn, mids in by_box.values():
+        if change in ("trash", "untrash"):
+            for mid in mids:
+                await gmail(ctx, "POST", f"/messages/{mid}/{change}", conn)
+            continue
+        adds, removes = list(add), list(remove)
+        if change in ("label", "unlabel"):
+            found = [lab for lab in await labels_of(ctx, conn) if lab.get("name", "").lower() == label.lower()]
+            if found:
+                lab_id = found[0]["id"]
+            elif change == "unlabel":
+                continue
+            else:  # a new label: Gmail makes it, as the person would from the email
+                lab_id = (await gmail(ctx, "POST", "/labels", conn, json={"name": label}))["id"]
+                made = True
+            (adds if change == "label" else removes).append(lab_id)
+        r = await google.request(
+            ctx,
+            "POST",
+            GMAIL + "/messages/batchModify",
+            conn,
+            json={"ids": mids, "addLabelIds": adds, "removeLabelIds": removes},
+        )
+        r.raise_for_status()
+    return made
+
+
+NO_MODIFY = (
+    "sha can't change this person's emails yet: their Google connection was made before it could. Tell them to run "
+    "`aha mail connect <their name>` again on the computer and allow every permission on Google's page."
+)
+
 EMAIL_ARGS = dict(
     to=string("Recipients: name <address>, comma-separated"),
     subject=string("Subject line, always for a new email (for a reply, empty uses Re: and the original subject)"),
@@ -315,6 +465,24 @@ def register(reg: Registry) -> None:
             "Read one email in full by its id from email_search.",
             params(["id"], id=string("Message id")),
             email_read,
+        )
+    )
+    reg.add(
+        Tool(
+            "email_change",
+            "Change emails in the user's mailbox by their ids from email_search: archive (out of the inbox), inbox, "
+            "read, unread, star, unstar, important, not_important, spam, not_spam, trash, untrash, label or unlabel "
+            "(with the label's name; a new name makes the label).",
+            params(
+                ["ids", "change"],
+                ids=string("Message ids from email_search, comma-separated (up to 50)"),
+                change=string(
+                    "archive, inbox, read, unread, star, unstar, important, not_important, spam, "
+                    "not_spam, trash, untrash, label or unlabel"
+                ),
+                label=string("For label and unlabel: the label's name, e.g. 'Bills'"),
+            ),
+            email_change,
         )
     )
     reg.add(

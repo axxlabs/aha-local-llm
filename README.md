@@ -83,24 +83,27 @@ the configuration in `~/.config/aha/config.toml`.
 Each person can connect their own Gmail. sha then searches and reads it, and writes, replies and saves drafts;
 every email is shown to them in full, editable, and goes only when they approve. After a task has read mail,
 every web search and page address in that task is shown first too, so a message can't steer sha into sending
-their data somewhere. The connection uses Google's OAuth with read and compose permissions only (nothing can
-delete or change mail), and the token is kept encrypted in that person's folder.
+their data somewhere. sha can also archive, label and mark emails, and find, read and organise files in Google Drive,
+each change shown first. Nothing deletes mail or files for good, shares a file, or changes mailbox settings. The
+token is kept encrypted in that person's folder.
 
 Setting it up takes about 15 minutes, once per household, on the computer:
 
 1. **Make the household's Google app** at https://console.cloud.google.com (free, any Google account):
-   - create a project and enable the **Gmail API** and the **Google Calendar API** (APIs & Services → Library);
+   - create a project and enable the **Gmail API**, the **Google Calendar API**, the **Google Drive API**, the
+     **Google Docs API** and the **Google Sheets API** (APIs & Services → Library);
    - under Google Auth Platform: **Branding** (app name "sha", your email), **Audience** "External", then
      **Publish app** so it reads "In production" (in "Testing", Google ends every sign-in after 7 days; it stays
      "unverified", which is fine for a household of up to 100 people);
    - **Data access**: add the scopes `https://www.googleapis.com/auth/gmail.readonly`,
-     `https://www.googleapis.com/auth/gmail.compose`, `https://www.googleapis.com/auth/calendar.events` and
-     `https://www.googleapis.com/auth/calendar.calendarlist.readonly`;
+     `https://www.googleapis.com/auth/gmail.compose`, `https://www.googleapis.com/auth/gmail.modify`,
+     `https://www.googleapis.com/auth/calendar.events`,
+     `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/drive`;
    - **Clients**: create a client of type **Desktop app** and download its JSON file.
 2. `aha mail setup --client ~/Downloads/client_secret_….json` (it's stored encrypted; delete the download).
 3. For each person: `aha mail connect <person>`. They open the link it prints and sign in with Google; past
-   "Google hasn't verified this app" (Advanced → Go to sha), they tick every permission (mail and calendar). Someone connected before the calendar existed runs
-   `aha mail connect <person>` again to add it. On a phone, the last
+   "Google hasn't verified this app" (Advanced → Go to sha), they tick every permission (mail, calendar and Drive). Someone connected before Drive existed runs
+   `aha mail connect <person>` again to add it (after turning on the three new APIs above). On a phone, the last
    page won't load: copy its address into the terminal. Run it again with another Google account to add a second one for the same person: sha searches
    all of them, and the email card shows which address it sends from. `aha mail status` shows who's connected;
    `aha mail disconnect <person> [--email <address>]` revokes one (or all).

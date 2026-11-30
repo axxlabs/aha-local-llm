@@ -765,14 +765,15 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(fn=cmd_doctor)
     s = sub.add_parser(
         "mail",
-        help="connect a person's Gmail and Google Calendar",
+        help="connect a person's Gmail, Google Calendar and Drive",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="""Gmail, per person. Once per household, make a Google OAuth client:
-  1. https://console.cloud.google.com: create a project, enable the Gmail API and the Google Calendar API.
+  1. https://console.cloud.google.com: create a project, enable the Gmail, Google Calendar, Google Drive,
+     Google Docs and Google Sheets APIs.
   2. Google Auth Platform: Branding (app name "sha"), Audience "External", then Publish app
      ("In production"; it stays unverified, which is fine for your household: Google shows a warning).
-  3. Data access: add the scopes gmail.readonly, gmail.compose, calendar.events and
-     calendar.calendarlist.readonly.
+  3. Data access: add the scopes gmail.readonly, gmail.compose, gmail.modify, calendar.events,
+     calendar.calendarlist.readonly and drive.
   4. Clients: create an OAuth client of type "Desktop app" and download its JSON.
   5. aha mail setup --client <that file>
 Then for each person: aha mail connect <person>""",

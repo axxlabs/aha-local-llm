@@ -659,6 +659,7 @@ class Agent:
         them (SPEC §4 "Request details")."""
 
         task: list[dict] = [{"role": "user", "content": text}]
+        photos_sent: list[Image] = []  # the task's photos, in order: a tool can save one (drive_create)
 
         def take_photos(message: dict) -> None:
             """Attach the person's waiting photos to a message for the model (the vision model reads them)."""
@@ -666,6 +667,7 @@ class Agent:
             photos, self.session(account).photos = self.session(account).photos, []
             if not photos:
                 return
+            photos_sent.extend(photos)
             text = text + " [photo]" * len(photos)
             message["content"] = with_images(message["content"], photos)
 
@@ -683,6 +685,7 @@ class Agent:
             wake=job is not None,
             record=record if record is not None else [],
             report=report,
+            photos=photos_sent,
         )
         ctx = ToolContext(account, approvals, self.config, state, browser, send)
 
@@ -820,7 +823,7 @@ class Agent:
                     }
                 )
                 for image in result.images:
-                    shot = with_images(f"[Screenshot returned by {call.name}]", [image])
+                    shot = with_images(f"[Image returned by {call.name}]", [image])
                     task.append({"role": "user", "_kind": "image", "content": shot})
 
             if report:  # the check said what it found: it's over (SPEC §3.4)

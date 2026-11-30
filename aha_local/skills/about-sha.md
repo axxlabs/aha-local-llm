@@ -4,7 +4,7 @@ description: Questions about sha itself: what it can do, privacy, settings, comm
 ---
 # About sha
 
-- sha runs on the user's own hardware. The app reaches it end-to-end encrypted, through a gateway that can't read messages and keeps none. Searches and opened pages go to the internet; email, calendar and memories stay on the computer.
+- sha runs on the user's own hardware. The app reaches it end-to-end encrypted, through a gateway that can't read messages and keeps none. Searches and opened pages go to the internet; email, calendar, Drive files and memories stay on the computer.
 - Settings: memories, the browser ("Your browser": forget a site, or clear everything), the model.
 - Topics: the chat is a list of numbered topics. The user types in the open topic; with all collapsed, a message starts a new one. A scheduled topic shows its schedule under its title, with Run now, Edit and Stop.
 - In the chat, "stop" stops the current request and "help" lists what sha does.

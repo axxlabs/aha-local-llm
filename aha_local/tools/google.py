@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-"""A person's Google connections (SPEC §3.4 "Connections"), for email and calendar.
+"""A person's Google connections (SPEC §3.4 "Connections"), for email, calendar and Drive.
 
 Each connection is a provider, an address and its refresh token, kept encrypted in the account's own folder and
 never shown to the model. The tools reach Google only through `request`, which picks the running account's
@@ -26,8 +26,10 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 SCOPES = (
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.compose",
+    "https://www.googleapis.com/auth/gmail.modify",  # archive, labels, read or not, trash (tools/mail.py)
     "https://www.googleapis.com/auth/calendar.events",  # tools/calendar.py
     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",  # which calendars, by name
+    "https://www.googleapis.com/auth/drive",  # files, Docs and Sheets (tools/drive.py)
 )
 TRANSPORT: httpx.AsyncBaseTransport | None = None  # tests put a fake Google here
 
@@ -175,7 +177,8 @@ async def request(ctx, method: str, url: str, conn: dict | None = None, **kw) ->
         raise NotConnected
     token = await access_token(ctx, conn)
     async with _http() as http:
-        r = await http.request(method, url, headers={"Authorization": f"Bearer {token}"}, **kw)
+        headers = {**kw.pop("headers", {}), "Authorization": f"Bearer {token}"}
+        r = await http.request(method, url, headers=headers, **kw)
     if r.status_code == 401:
         forget_token(ctx.account.id, conn["email"])
     return r
