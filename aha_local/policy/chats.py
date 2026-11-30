@@ -13,6 +13,7 @@ label. On a chat site, a message whose chat can't be read isn't typed at all.
 
 from __future__ import annotations
 
+import json
 import re
 
 # The open chat's name, from the conversation pane's header (`#main header`): its first `span[dir=auto]`, the title
@@ -28,7 +29,32 @@ WHATSAPP = (
 
 # Sites that are chats as a whole (their registrable domain), with the code that reads which chat is open.
 CHAT_SITES = {"whatsapp.com": WHATSAPP}
-MAX_NAME = 80
+MAX_NAME = 120
+
+# LinkedIn's messages (2026-11-30), not a chat site: only its message boxes are. Read from the box being typed
+# into (several pop-up conversations can be open at once, or the full messaging page): the conversation around it,
+# its header's name and, when the header links to one, the person's profile (/in/…), which is theirs alone, where
+# a display name anyone can take. A "New message" compose has no one yet: "". `{ref}`: the box, a snapshot
+# reference checked by `reader`; nothing else from the model goes in.
+LINKEDIN = (
+    "async (page) => { const found = await page.locator({ref}).evaluate((node) => { "
+    "const box = node.closest('.msg-overlay-conversation-bubble, .msg-convo-wrapper, .msg-thread, "
+    '[class*="msg-overlay-conversation-bubble"]\'); '
+    "if (!box) return { chat: '' }; "
+    "let name = ''; "
+    "for (const sel of ['.msg-overlay-bubble-header__title', '.msg-entity-lockup__entity-title', "
+    "'.msg-thread__link-to-profile', 'h2']) { "
+    "const t = box.querySelector(sel); "
+    "const text = t ? (t.innerText || t.textContent || '').trim() : ''; "
+    "if (text) { name = text.split('\\n')[0].trim(); break; } } "
+    "const a = box.querySelector('a[href*=\"/in/\"]'); "
+    "const m = a ? /\\/in\\/([^/?#]+)/.exec(a.getAttribute('href') || '') : null; "
+    "return { chat: name, profile: m ? decodeURIComponent(m[1]) : '' }; "
+    "}, null, { timeout: 2000 }); return JSON.stringify(found); }"
+)
+READERS = {"linkedin.com": LINKEDIN}  # message boxes on sites that aren't chat sites
+COMPOSE = re.compile(r"^(new message|nova mensagem|nuevo mensaje|neue nachricht|nouveau message)$", re.I)
+PROFILE = re.compile(r"^[A-Za-z0-9%_.-]{1,100}$")
 
 # The message box's own label names its chat too (seen in real WhatsApp Web snapshots, 2026-11-27: "Type a message
 # to Haibo E", "Type a message to Meta AI"): a second reading from the page, to check the first.
@@ -37,6 +63,28 @@ BOX_NAME = {"whatsapp.com": re.compile(r"^\s*type a message to (.+?)\s*$", re.I)
 
 def is_chat_site(site: str) -> bool:
     return site in CHAT_SITES
+
+
+def reader(site: str, ref: str) -> str:
+    """The fixed code that reads which chat a message goes to on `site`, or "" when the site has none (the card
+    names the site only). `ref`: the message box, for readers that start from it."""
+    if site in CHAT_SITES:
+        return CHAT_SITES[site]
+    if site in READERS and re.fullmatch(r"(?:f\d+)?e\d+", ref or ""):
+        return READERS[site].replace("{ref}", json.dumps(f"aria-ref={ref}"))
+    return ""
+
+
+def named(found: dict) -> str:
+    """The chat a reader found, as the card and Security show it: "Natalia X (in/natalia-x)" when it read the
+    person's profile too; "" for a compose with no one in it yet."""
+    name = clean(found.get("chat"))
+    if not name or COMPOSE.match(name):
+        return ""
+    profile = found.get("profile")
+    if isinstance(profile, str) and PROFILE.match(profile):
+        return clean(f"{name} (in/{profile})")
+    return name
 
 
 def user_driven(kind: str, site: str) -> bool:

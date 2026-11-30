@@ -227,7 +227,9 @@ def test_chats_are_user_driven():
     assert guard.allow_key(Action("send", what="email", to=("sam@example.com",))) == "email:sam@example.com"
     assert guard.allow_key(Action("send", what="task")) == ""  # deferring a topic: no "always" either
     assert (
-        chats.clean("  Sam‮ \n Smith ") == "Sam Smith" and chats.clean(None) == "" and len(chats.clean("x" * 500)) == 80
+        chats.clean("  Sam‮ \n Smith ") == "Sam Smith"
+        and chats.clean(None) == ""
+        and len(chats.clean("x" * 500)) == chats.MAX_NAME
     )
 
 
@@ -241,3 +243,18 @@ def test_the_open_chat_is_checked_against_the_message_box():
     assert resolve("whatsapp.com", "", box) == "Haibo E"  # the header unreadable: the box alone
     assert resolve("whatsapp.com", "Meta AI", ["Message"]) == "Meta AI"  # a box that names no one
     assert resolve("whatsapp.com", "", ["Message"]) == ""
+
+
+def test_linkedin_messages_name_who_they_go_to():
+    """2026-11-30: a LinkedIn message box (a pop-up or the messaging page) is read for its conversation: the header's
+    name, and the profile when the header links to one, so trust is for that person, not anyone with the name."""
+    from aha_local.policy import chats
+
+    code = chats.reader("linkedin.com", "e12")
+    assert '"aria-ref=e12"' in code and ".msg-overlay-conversation-bubble" in code
+    assert chats.reader("linkedin.com", "x'); alert(1); ('") == ""  # only a snapshot reference goes in
+    assert chats.reader("example.com", "e12") == "" and chats.reader("whatsapp.com", "") == chats.WHATSAPP
+    assert chats.named({"chat": "Natalia X", "profile": "natalia-x-12ab"}) == "Natalia X (in/natalia-x-12ab)"
+    assert chats.named({"chat": "Sam Y", "profile": ""}) == "Sam Y"
+    assert chats.named({"chat": "Sam Y", "profile": "../evil?x"}) == "Sam Y"  # not a profile: the name alone
+    assert chats.named({"chat": "New message"}) == "" and chats.named({}) == ""  # a compose: no one yet
