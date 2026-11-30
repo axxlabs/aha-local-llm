@@ -222,6 +222,11 @@ class Channel:
         happened among the messages and cards, written by the code from the tool call, never by the model."""
         await self.publish(account, {"t": "act", "text": text})
 
+    def security_changed(self, account: Account) -> None:
+        """Security changed (trust.WATCHERS: a card counted, a trust set, a link): every device of the person gets the
+        list, so an open pane follows (SPEC §5.7)."""
+        self._spawn(self.to_devices(account, {"t": "security", "items": trust.listing(account)}))
+
     def topic_changed(self, account: Account, entry: dict) -> None:
         """A topic's title, state or schedule changed (topics.WATCHERS): every device gets its `topic` item, which
         replaces the one before it (SPEC §4.1, §6.5)."""
@@ -605,13 +610,15 @@ class Channel:
         if r.msg.get("t") == "security_set":
             dest, level = r.msg.get("dest"), r.msg.get("level")
             ok = isinstance(dest, str) and isinstance(level, str)
-            if not ok or not actions.set_trust(r.account, dest, level, via="security"):
-                await r.reply({"t": "error", "code": "bad_value"})
+            if ok and actions.set_trust(r.account, dest, level, via="security"):
+                return  # every device gets the list (security_changed)
+            await r.reply({"t": "error", "code": "bad_value"})
         if r.msg.get("t") == "security_link":  # "Same person as…"; `to` "" undoes it
             dest, to = r.msg.get("dest"), r.msg.get("to")
             ok = isinstance(dest, str) and isinstance(to, str)
-            if not ok or not actions.link_person(r.account, dest, to, via="security"):
-                await r.reply({"t": "error", "code": "bad_value"})
+            if ok and actions.link_person(r.account, dest, to, via="security"):
+                return
+            await r.reply({"t": "error", "code": "bad_value"})
         await r.reply({"t": "security", "items": trust.listing(r.account)})
 
     async def _seen(self, r: Request) -> None:

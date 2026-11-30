@@ -386,6 +386,11 @@ async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memori
     await phone.send({"t": "hello", "name": "P"})
     phone.inbox()
     acct = rig.accounts.find("Ana")
+
+    async def pushed():  # a change reaches every device by itself (trust.WATCHERS, as service.py wires it)
+        await asyncio.gather(*rig.channel._tasks)
+        return phone.inbox()
+
     for _ in range(2):
         trust.seen(acct, [("chat:whatsapp.com:Natalia", "message")])
     trust.seen(acct, [("site:waitrose.com", "read")])
@@ -395,21 +400,28 @@ async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memori
         ("Natalia", "whatsapp.com", 2, "ask"),  # all asking: the most asked first
         ("waitrose.com", "site", 1, "ask"),
     ]
+    trust.WATCHERS.append(rig.channel.security_changed)
     await phone.send({"t": "security_set", "dest": "site:waitrose.com", "level": "read"})
-    assert [e["name"] for e in phone.inbox()[0]["items"]] == ["waitrose.com", "Natalia"]  # trusted on top
+    [got] = await pushed()
+    assert [e["name"] for e in got["items"]] == ["waitrose.com", "Natalia"]  # trusted on top
+    trust.seen(acct, [("site:waitrose.com", "read")])  # a card came up: the open pane follows
+    [got] = await pushed()
+    assert got["items"][0]["count"] == 2
     await phone.send({"t": "security_set", "dest": "site:never.example", "level": "read"})
-    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}  # only where a card went
+    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}  # only where a card went, then the list again
     await phone.send({"t": "security_set", "dest": "chat:whatsapp.com:Natalia", "level": "write"})
     assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}  # a person has no "write"
     await phone.send({"t": "browser_clear"})
     phone.inbox()
     assert trust.level(acct, "site:waitrose.com") == "read"  # the browser's data isn't Security's
     trust.seen(acct, [("email:natalia@x.com", "message")])
+    await pushed()
     await phone.send({"t": "security_link", "dest": "email:natalia@x.com", "to": "chat:whatsapp.com:Natalia"})
-    natalia = next(e for e in phone.inbox()[0]["items"] if e["name"] == "Natalia")
+    natalia = next(e for e in (await pushed())[-1]["items"] if e["name"] == "Natalia")
     assert natalia["how"] == "whatsapp.com, email" and natalia["count"] == 3
     await phone.send({"t": "security_link", "dest": "email:natalia@x.com", "to": ""})  # undone
-    assert len(phone.inbox()[0]["items"]) == 3
+    assert len((await pushed())[-1]["items"]) == 3
+    trust.WATCHERS.remove(rig.channel.security_changed)
 
     keep, drop = memory.add_fact(acct, "Prefers window seats"), memory.add_fact(acct, "Lives in Leeds")
     await phone.send({"t": "memory_forget", "id": drop["id"]})

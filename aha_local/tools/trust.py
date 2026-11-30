@@ -12,6 +12,7 @@ tool, argument or message from the model reaches `set_level`. Kept encrypted in 
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 from ..accounts import Account
 from ..policy.chats import user_driven
@@ -76,8 +77,15 @@ def _load(account: Account) -> dict:
     return {k: v for k, v in (found or {}).items() if isinstance(k, str) and isinstance(v, dict)}
 
 
+# Told of every change (a card counted, a trust set, a link): the channel sends the list to the person's devices,
+# so an open Security pane is always current.
+WATCHERS: list[Callable[[Account], None]] = []
+
+
 def _save(account: Account, found: dict) -> None:
     account.vault.write_json(account.dir / FILE, {"dests": found})
+    for watcher in WATCHERS:
+        watcher(account)
 
 
 def is_person(dest: str) -> bool:

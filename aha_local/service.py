@@ -30,6 +30,7 @@ from .tools import (
     google,
     mail,
     memory,
+    trust,
     web,
 )
 from .tools.registry import Registry
@@ -72,6 +73,7 @@ class Service:
         self.channel.agent = self.agent
         self.background = background.Runner(self.accounts, self.agent, config.timezone)
         topics.WATCHERS.append(self.channel.topic_changed)
+        trust.WATCHERS.append(self.channel.security_changed)
         self.channel.background = self.background  # Run now starts a check at once
         self.started = time.time()
 
