@@ -32,26 +32,28 @@ CHAT_SITES = {"whatsapp.com": WHATSAPP}
 MAX_NAME = 120
 
 # LinkedIn's messages (2026-11-30), not a chat site: only its message boxes are. Read from the box being typed
-# into (several pop-up conversations can be open at once, or the full messaging page): the conversation around it,
-# its header's name and the person's profile (/in/…) from the header's own link only, never a link among the
-# messages (one of them is the person's own), since a display name anyone can take. Checked against a real thread
-# page (2026-11-30): `.msg-convo-wrapper.msg-thread`, `h2.msg-entity-lockup__entity-title`, the header's
-# `a.msg-thread__link-to-profile` to /in/<id>. A "New message" compose has no one yet: "". `{ref}`: the box, a
-# snapshot reference checked by `reader`; nothing else from the model goes in.
+# into (several pop-up conversations can be open at once, or the full messaging page): the nearest part of the
+# page around it holding exactly one conversation title (two: several conversations, so none is read), that
+# title's name, and the person's profile (/in/…) from the header's own link only, never a link among the messages
+# (one of them is the person's own), since a display name anyone can take. Checked against real pages
+# (2026-11-30): the thread page's `h2.msg-entity-lockup__entity-title` in `a.msg-thread__link-to-profile`; the
+# pop-up's `h2.msg-overlay-bubble-header__title` around `a[href="/in/<id>/"]`. A "New message" compose has no one
+# yet: "". `{ref}`: the box, a snapshot reference checked by `reader`; nothing else from the model goes in.
 LINKEDIN = (
     "async (page) => { const found = await page.locator({ref}).evaluate((node) => { "
-    "const box = node.closest('.msg-overlay-conversation-bubble, .msg-convo-wrapper, .msg-thread, "
-    '[class*="msg-overlay-conversation-bubble"]\'); '
+    "const TITLE = '.msg-overlay-bubble-header__title, .msg-entity-lockup__entity-title'; "
+    "const STOP = '.msg-overlay-conversation-bubble, .msg-convo-wrapper, .msg-overlay-list-bubble, body'; "
+    "let box = node.parentElement; "
+    "while (box) { "
+    "const titles = box.querySelectorAll(TITLE); "
+    "if (titles.length > 1) return { chat: '' }; "
+    "if (titles.length === 1) break; "
+    "if (box.matches(STOP)) return { chat: '' }; "
+    "box = box.parentElement; } "
     "if (!box) return { chat: '' }; "
-    "let name = ''; "
-    "for (const sel of ['.msg-overlay-bubble-header__title', '.msg-entity-lockup__entity-title', "
-    "'.msg-thread__link-to-profile', 'h2']) { "
-    "const t = box.querySelector(sel); "
-    "const text = t ? (t.innerText || t.textContent || '').trim() : ''; "
-    "if (text) { name = text.split('\\n')[0].trim(); break; } } "
-    "const title = box.querySelector('.msg-overlay-bubble-header__title, .msg-entity-lockup__entity-title'); "
-    "const a = box.querySelector('a.msg-thread__link-to-profile') "
-    "|| (title && title.closest('a')) || (title && title.querySelector('a')); "
+    "const title = box.querySelector(TITLE); "
+    "const name = (title.innerText || title.textContent || '').trim().split('\\n')[0].trim(); "
+    "const a = box.querySelector('a.msg-thread__link-to-profile') || title.closest('a') || title.querySelector('a'); "
     "const m = a ? /\\/in\\/([^/?#]+)/.exec(a.getAttribute('href') || '') : null; "
     "return { chat: name, profile: m ? decodeURIComponent(m[1]) : '' }; "
     "}, null, { timeout: 2000 }); return JSON.stringify(found); }"
