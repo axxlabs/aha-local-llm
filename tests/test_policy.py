@@ -254,7 +254,15 @@ def test_linkedin_messages_name_who_they_go_to():
     assert '"aria-ref=e12"' in code and ".msg-overlay-conversation-bubble" in code
     assert chats.reader("linkedin.com", "x'); alert(1); ('") == ""  # only a snapshot reference goes in
     assert chats.reader("example.com", "e12") == "" and chats.reader("whatsapp.com", "") == chats.WHATSAPP
-    assert chats.named({"chat": "Natalia X", "profile": "natalia-x-12ab"}) == "Natalia X (in/natalia-x-12ab)"
-    assert chats.named({"chat": "Sam Y", "profile": ""}) == "Sam Y"
-    assert chats.named({"chat": "Sam Y", "profile": "../evil?x"}) == "Sam Y"  # not a profile: the name alone
-    assert chats.named({"chat": "New message"}) == "" and chats.named({}) == ""  # a compose: no one yet
+    assert chats.named({"chat": "Rachel Hu", "profile": "ACoAABao-BBtR74"}) == ("Rachel Hu", "ACoAABao-BBtR74")
+    assert chats.named({"chat": "Sam Y", "profile": ""}) == ("Sam Y", "")
+    assert chats.named({"chat": "Sam Y", "profile": "../evil?x"}) == ("Sam Y", "")  # not a profile: the name alone
+    assert chats.named({"chat": "New message"}) == ("", "") == chats.named({})  # a compose: no one yet
+    # The profile id is in the trust key, so a namesake is someone else; Security and the card show the name
+    from aha_local.policy.gate import Action
+    from aha_local.tools import guard, trust
+
+    rachel = Action("send", "linkedin.com", chat="Rachel Hu", chat_id="ACoAABao-BBtR74")
+    namesake = Action("send", "linkedin.com", chat="Rachel Hu", chat_id="ACoXYZ")
+    assert trust.dests(rachel) != trust.dests(namesake) and guard.allow_key(rachel) != guard.allow_key(namesake)
+    assert trust.label(trust.dests(rachel)[0][0]) == ("Rachel Hu", "linkedin.com")

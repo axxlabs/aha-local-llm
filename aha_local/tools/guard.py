@@ -38,7 +38,8 @@ def facts(ctx: ToolContext) -> Facts:
 def allow_key(action: Action) -> str:
     """What an "always" tick on this action's card covers: the same kind of action, to the same place or people."""
     if action.kind == "send" and action.site:  # a chat message: "always" only for the chat the page named
-        return f"message:{action.site}:{action.chat}" if action.chat else ""
+        who = f"{action.chat}#{action.chat_id}" if action.chat_id else action.chat
+        return f"message:{action.site}:{who}" if action.chat else ""
     if user_driven(action.kind, action.site):  # typing on a chat site (its search box): never "always"
         return ""
     if action.kind == "send" and action.what == "task":  # each deferral is its own decision (2026-11-27)

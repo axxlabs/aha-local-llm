@@ -33,9 +33,11 @@ MAX_NAME = 120
 
 # LinkedIn's messages (2026-11-30), not a chat site: only its message boxes are. Read from the box being typed
 # into (several pop-up conversations can be open at once, or the full messaging page): the conversation around it,
-# its header's name and, when the header links to one, the person's profile (/in/…), which is theirs alone, where
-# a display name anyone can take. A "New message" compose has no one yet: "". `{ref}`: the box, a snapshot
-# reference checked by `reader`; nothing else from the model goes in.
+# its header's name and the person's profile (/in/…) from the header's own link only, never a link among the
+# messages (one of them is the person's own), since a display name anyone can take. Checked against a real thread
+# page (2026-11-30): `.msg-convo-wrapper.msg-thread`, `h2.msg-entity-lockup__entity-title`, the header's
+# `a.msg-thread__link-to-profile` to /in/<id>. A "New message" compose has no one yet: "". `{ref}`: the box, a
+# snapshot reference checked by `reader`; nothing else from the model goes in.
 LINKEDIN = (
     "async (page) => { const found = await page.locator({ref}).evaluate((node) => { "
     "const box = node.closest('.msg-overlay-conversation-bubble, .msg-convo-wrapper, .msg-thread, "
@@ -47,7 +49,9 @@ LINKEDIN = (
     "const t = box.querySelector(sel); "
     "const text = t ? (t.innerText || t.textContent || '').trim() : ''; "
     "if (text) { name = text.split('\\n')[0].trim(); break; } } "
-    "const a = box.querySelector('a[href*=\"/in/\"]'); "
+    "const title = box.querySelector('.msg-overlay-bubble-header__title, .msg-entity-lockup__entity-title'); "
+    "const a = box.querySelector('a.msg-thread__link-to-profile') "
+    "|| (title && title.closest('a')) || (title && title.querySelector('a')); "
     "const m = a ? /\\/in\\/([^/?#]+)/.exec(a.getAttribute('href') || '') : null; "
     "return { chat: name, profile: m ? decodeURIComponent(m[1]) : '' }; "
     "}, null, { timeout: 2000 }); return JSON.stringify(found); }"
@@ -75,16 +79,14 @@ def reader(site: str, ref: str) -> str:
     return ""
 
 
-def named(found: dict) -> str:
-    """The chat a reader found, as the card and Security show it: "Natalia X (in/natalia-x)" when it read the
-    person's profile too; "" for a compose with no one in it yet."""
+def named(found: dict) -> tuple[str, str]:
+    """(name, profile id) of the chat a reader found; the id "" when it read none; ("", "") for a compose with no
+    one in it yet."""
     name = clean(found.get("chat"))
     if not name or COMPOSE.match(name):
-        return ""
+        return "", ""
     profile = found.get("profile")
-    if isinstance(profile, str) and PROFILE.match(profile):
-        return clean(f"{name} (in/{profile})")
-    return name
+    return name, profile if isinstance(profile, str) and PROFILE.match(profile) else ""
 
 
 def user_driven(kind: str, site: str) -> bool:

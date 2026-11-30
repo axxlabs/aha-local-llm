@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable
 
 from ..accounts import Account
+from ..policy import chats
 from ..policy.chats import user_driven
 from ..policy.gate import Action
 
@@ -51,7 +52,8 @@ def dests(action: Action) -> list[tuple[str, str]]:
     """Where an action goes, each with the trust it needs: [("site:waitrose.com", "write")]. [] when it can't be
     trusted at all (typing on a chat site, a message whose chat the page didn't name)."""
     if action.kind == "send" and action.site:  # a message typed on a site
-        return [(f"chat:{action.site}:{action.chat}", "message")] if action.chat else []
+        who = f"{action.chat}#{action.chat_id}" if action.chat_id else action.chat
+        return [(f"chat:{action.site}:{who}", "message")] if action.chat else []
     if user_driven(action.kind, action.site):
         return []
     if action.kind == "open" and action.site:
@@ -191,9 +193,10 @@ def label(dest: str) -> tuple[str, str]:
     kind, _, rest = dest.partition(":")
     if kind == "site":
         return rest, "site"
-    if kind == "chat":
+    if kind == "chat":  # "linkedin.com:Rachel Hu#ACoAAB…": the profile id stays in the key, the name is shown
         site, _, chat = rest.partition(":")
-        return chat, site
+        name, mark, profile = chat.rpartition("#")
+        return (name if mark and chats.PROFILE.match(profile) else chat), site
     if kind == "email":
         return rest, "email"
     if kind.startswith("email_"):

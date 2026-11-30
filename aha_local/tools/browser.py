@@ -105,18 +105,19 @@ NO_CHAT = (
 )
 
 
-async def open_chat(session, site: str, ref: str = "") -> str:
-    """The chat a message goes to, read by the site's own fixed code (policy/chats.py): on a chat site the open
-    one; elsewhere (LinkedIn) the conversation around the message box `ref`. "" if none or unreadable."""
+async def open_chat(session, site: str, ref: str = "") -> tuple[str, str]:
+    """(name, profile id) of the chat a message goes to, read by the site's own fixed code (policy/chats.py): on a
+    chat site the open one; elsewhere (LinkedIn) the conversation around the message box `ref`. ("", "") if none
+    or unreadable."""
     code = chats.reader(site, ref)
     if not code:
-        return ""
+        return "", ""
     try:
         r = await session.call("browser_run_code_unsafe", {"code": code})
         return chats.named(json.loads(signins.code_result(r)))
     except Exception:
         log.warning("couldn't read the open chat")
-        return ""
+        return "", ""
 
 
 def labels_of(name: str, args: dict, ctx: ToolContext) -> list[str]:
@@ -166,11 +167,12 @@ def make_handler(name: str):
         action = classify(name, args, site, labels)
         if action.kind == "send":  # who it goes to, from the page (chats.py)
             box = next(iter(TYPING[name].targets(args)), "") if name in TYPING else ""
-            chat = chats.resolve(action.site, await open_chat(session, action.site, box), labels)
+            header, profile = await open_chat(session, action.site, box)
+            chat = chats.resolve(action.site, header, labels)
             if not chat and chats.is_chat_site(action.site):
                 return ToolResult(NO_CHAT.format(site=action.site), error=True)
             if chat:  # elsewhere, unread: the card names the site only, and nothing trusts it
-                action = replace(action, chat=chat)
+                action = replace(action, chat=chat, chat_id=profile if chat == chats.clean(header) else "")
         verdict = guard.check(ctx, action, name)  # SPEC §5.2: the one place that decides
         if verdict.outcome == "block":
             return guard.blocked(verdict.why)
