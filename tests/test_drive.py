@@ -40,10 +40,21 @@ def files() -> dict:
             "mimeType": drive.DOC,
             "parents": [ROOT],
             "shared": True,
+            "changed": "2026-11-25T09:00:00Z",  # last by someone else; the person changed it earlier
+            "by": "Haibo",
+            "mine": "2026-11-02T08:00:00Z",
             "text": "Boiler: Worcester 30i, serviced March.\nWifi: in the hall.",
         },
         "shtBudget01": {"name": "Budget", "mimeType": drive.SHEET, "parents": [ROOT]},
-        "txtList0001": {"name": "list.txt", "mimeType": "text/plain", "parents": [ROOT], "data": b"milk\neggs\n"},
+        "txtList0001": {
+            "name": "list.txt",
+            "mimeType": "text/plain",
+            "parents": [ROOT],
+            "data": b"milk\neggs\n",
+            "changed": "2026-11-28T18:00:00Z",
+            "by": "me",
+            "mine": "2026-11-28T18:00:00Z",
+        },
         "docTheirs01": {
             "name": "Shared to me",
             "mimeType": drive.DOC,
@@ -67,10 +78,15 @@ class FakeDrive:
         }
         self.writes: list[tuple[str, str, dict, object]] = []  # method, path, params, body
         self.queries: list[str] = []
+        self.orders: list[str] = []
 
     def meta(self, fid: str, f: dict) -> dict:
         out = {"id": fid, "name": f["name"], "mimeType": f["mimeType"], "parents": f.get("parents", [])}
-        out |= {"modifiedTime": "2026-11-20T10:00:00Z", "shared": f.get("shared", False)}
+        out |= {"modifiedTime": f.get("changed", "2026-11-20T10:00:00Z"), "shared": f.get("shared", False)}
+        if f.get("mine"):
+            out["modifiedByMeTime"] = f["mine"]
+        if f.get("by"):
+            out["lastModifyingUser"] = {"me": True} if f["by"] == "me" else {"displayName": f["by"], "me": False}
         out |= {"capabilities": {"canEdit": f.get("canEdit", True)}, "trashed": f.get("trashed", False)}
         return out
 
@@ -112,7 +128,10 @@ class FakeDrive:
         if not rest and method == "GET":
             q = params.get("q", "")
             self.queries.append(q)
+            self.orders.append(params.get("orderBy", ""))
             found = [self.meta(i, f) for i, f in mine.items() if self.matches(i, f, q, mine)]
+            if params.get("orderBy", "").startswith("modifiedByMeTime"):  # Drive puts the never-changed last
+                found.sort(key=lambda f: f.get("modifiedByMeTime", ""), reverse=True)
             return httpx.Response(200, json={"files": found})
         if not rest and method == "POST":
             meta = json.loads(body)
@@ -152,6 +171,11 @@ class FakeDrive:
             return False
         if "name = '" in q and q.split("name = '")[1].split("'")[0] != f["name"]:
             return False
+        changed = self.meta(fid, f)["modifiedTime"]
+        if "modifiedTime >= '" in q and changed < q.split("modifiedTime >= '")[1].split("'")[0]:
+            return False
+        if "modifiedTime < '" in q and changed >= q.split("modifiedTime < '")[1].split("'")[0]:
+            return False
         for word in q.split("fullText contains '")[1:]:
             word = word.split("'")[0].lower()
             text = f["name"] + f.get("text", "") + (BILL if "data" in f and f["data"].startswith(b"%PDF") else "")
@@ -181,7 +205,10 @@ def fake(monkeypatch):
 async def test_search_finds_names_and_text_inside_with_folders(fake, two, config):
     fe, _ = two
     found = await drive.drive_search({"query": "boiler"}, ctx_for(fe, config))
-    assert "[docNotes001] House notes · Google Doc · changed 2026-11-20 · in “My Drive” · shared" in found.text
+    assert (
+        "[docNotes001] House notes · Google Doc · changed 2026-11-25 by Haibo · you changed it 2026-11-02 · "
+        "in “My Drive” · shared"
+    ) in found.text
     bill = await drive.drive_search({"query": "amount due"}, ctx_for(fe, config))
     assert "Electricity Nov.pdf · PDF" in bill.text and "in “Bills”" in bill.text
     assert "fullText contains 'amount' and fullText contains 'due'" in fake.queries[-1]
@@ -189,6 +216,28 @@ async def test_search_finds_names_and_text_inside_with_folders(fake, two, config
     assert "Hb's diary" not in theirs.text  # only the running person's own Drive
     quoted = await drive.drive_search({"query": "it's"}, ctx_for(fe, config))
     assert "fullText contains 'it\\'s'" in fake.queries[-1] and not quoted.error
+
+
+async def test_search_for_what_the_person_changed_and_when(fake, two, config):
+    fe, _ = two
+    ctx = ctx_for(fe, config)
+    mine = await drive.drive_search({"changed_by_me": True}, ctx)
+    assert fake.orders[-1] == "modifiedByMeTime desc"
+    lines = mine.text.splitlines()[1:]
+    assert len(lines) == 2 and "list.txt" in lines[0] and "changed 2026-11-28 by you" in lines[0]
+    assert "House notes" in lines[1]  # Haibo changed it last, but the person changed it too
+    # By the person's own date: House notes was theirs on 2 November, before the span, though Haibo's change is in it
+    late = await drive.drive_search({"changed_by_me": True, "after": "2026-11-10"}, ctx)
+    assert "list.txt" in late.text and "House notes" not in late.text
+    assert "modifiedTime >= '2026-11-10T00:00:00Z'" in fake.queries[-1]  # the household is on UTC in tests
+    early = await drive.drive_search({"changed_by_me": True, "query": "boiler", "before": "2026-11-05"}, ctx)
+    assert "House notes" in early.text and fake.orders[-1] == ""  # Drive can't sort a text search
+    # Anyone's changes, by date
+    span = await drive.drive_search({"after": "2026-11-21", "before": "2026-11-27"}, ctx)
+    assert "House notes" in span.text and "list.txt" not in span.text and "Budget" not in span.text
+    assert "modifiedTime < '2026-11-28T00:00:00Z'" in fake.queries[-1]  # "before" takes in that whole day
+    bad = await drive.drive_search({"after": "last week"}, ctx)
+    assert bad.error and "YYYY-MM-DD" in bad.text
 
 
 async def test_listing_a_folder_by_name_or_path(fake, two, config):

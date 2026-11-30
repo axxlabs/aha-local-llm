@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import datetime as dt
 import io
 import json
 import re
@@ -20,7 +21,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .. import documents
+from .. import dates, documents
 from ..approvals import Field
 from . import google, guard
 from .registry import Registry, Tool, ToolContext, ToolResult, params, string
@@ -34,9 +35,13 @@ FOLDER = "application/vnd.google-apps.folder"
 DOC = "application/vnd.google-apps.document"
 SHEET = "application/vnd.google-apps.spreadsheet"
 SLIDES = "application/vnd.google-apps.presentation"
-FIELDS = "id,name,mimeType,modifiedTime,size,parents,shared,capabilities(canEdit),trashed"
+FIELDS = (
+    "id,name,mimeType,modifiedTime,modifiedByMeTime,lastModifyingUser(displayName,me),size,parents,shared,"
+    "capabilities(canEdit),trashed"
+)
 
 MAX_FOUND = 20
+MAX_SCANNED = 200  # files looked at when only the ones the person changed are kept
 MAX_LISTED = 100
 MAX_CONTENT = 50_000  # characters written in one change
 EDITABLE_TEXT = ("text/", "application/json", "application/csv")
@@ -185,7 +190,12 @@ class Names:
         parts = [f"[{shown(self.ctx.account, self.conn, file['id'])}] {file.get('name', '(no name)')}"]
         parts.append(kind_of(file.get("mimeType", "")))
         if file.get("modifiedTime"):
-            parts.append(f"changed {file['modifiedTime'][:10]}")
+            who = file.get("lastModifyingUser") or {}
+            by = " by you" if who.get("me") else f" by {who['displayName']}" if who.get("displayName") else ""
+            parts.append(f"changed {file['modifiedTime'][:10]}{by}")
+            mine = file.get("modifiedByMeTime", "")
+            if mine and not who.get("me") and mine[:10] != file["modifiedTime"][:10]:
+                parts.append(f"you changed it {mine[:10]}")
         if file.get("parents"):
             parts.append(f"in “{await self.of(file['parents'][0])}”")
         if file.get("shared"):
@@ -258,11 +268,34 @@ async def folder(ctx: ToolContext, value, account: str = "") -> tuple[dict, dict
 # ---- finding and reading
 
 
+def _day(ctx: ToolContext, value) -> dt.datetime | ToolResult | None:
+    """'2026-11-01' → the start of that day in the household's time zone, as UTC (how Drive compares times)."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        day = dt.date.fromisoformat(text.replace("/", "-")[:10])
+    except ValueError:
+        return ToolResult(f"“{text}” isn't a date: give it as YYYY-MM-DD.", error=True)
+    return dt.datetime.combine(day, dt.time(), dates.tz(ctx)).astimezone(dt.UTC)
+
+
+def _time(value: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 async def drive_search(args: dict, ctx: ToolContext) -> ToolResult:
     conns = _conns(ctx, args.get("account", ""))
     if isinstance(conns, ToolResult):
         return conns
     words = " ".join(str(args.get("query", "") or "").split())
+    by_me = bool(args.get("changed_by_me"))
+    after, before = _day(ctx, args.get("after")), _day(ctx, args.get("before"))
+    for bad in (after, before):
+        if isinstance(bad, ToolResult):
+            return bad
+    if before:
+        before += dt.timedelta(days=1)  # "before 2026-11-30" takes in that whole day
     q = ["trashed = false"]
     q += [f"fullText contains '{quoted(w)}'" for w in words.split()]
     kind = str(args.get("type", "") or "").strip().lower()
@@ -271,9 +304,15 @@ async def drive_search(args: dict, ctx: ToolContext) -> ToolResult:
             return ToolResult(f"type must be one of: {', '.join(TYPES)}.", error=True)
         mime = TYPES[kind]
         q.append(f"mimeType contains '{mime}'" if mime.endswith("/") else f"mimeType = '{mime}'")
-    query = {"q": " and ".join(q), "fields": f"files({FIELDS})", "pageSize": MAX_FOUND}
-    if not words:  # nothing to match: the latest first (a text search comes by relevance)
-        query["orderBy"] = "modifiedTime desc"
+    # A file is changed last at or after the person's own last change, so `after` narrows Drive's own query
+    # either way; the person's own dates are kept here, as Drive's query can't filter on them.
+    if after:
+        q.append(f"modifiedTime >= '{after.strftime('%Y-%m-%dT%H:%M:%SZ')}'")
+    if before and not by_me:
+        q.append(f"modifiedTime < '{before.strftime('%Y-%m-%dT%H:%M:%SZ')}'")
+    query = {"q": " and ".join(q), "fields": f"files({FIELDS})", "pageSize": MAX_SCANNED if by_me else MAX_FOUND}
+    if not words:  # nothing to match: the latest first (Drive can't sort a text search, it comes by relevance)
+        query["orderBy"] = "modifiedByMeTime desc" if by_me else "modifiedTime desc"
     out, failed = [], []
     for conn in conns:
         r = await json_of(ctx, "GET", API, conn, params=query)
@@ -282,19 +321,34 @@ async def drive_search(args: dict, ctx: ToolContext) -> ToolResult:
                 return r
             failed.append(conn["email"])
             continue
+        found = r.get("files", [])
+        if by_me:
+            found = [
+                f
+                for f in found
+                if f.get("modifiedByMeTime")
+                and (not after or _time(f["modifiedByMeTime"]) >= after)
+                and (not before or _time(f["modifiedByMeTime"]) < before)
+            ]
+            found.sort(key=lambda f: f["modifiedByMeTime"], reverse=True)
         names = Names(ctx, conn)
-        lines = [await names.line(f) for f in r.get("files", [])]
+        lines = [await names.line(f) for f in found[:MAX_FOUND]]
         if lines:
             head = f"In {conn['email']}'s Drive:\n" if len(conns) > 1 else ""
             out.append(head + "\n".join(lines))
     lost = f"\n(Couldn't reach {', '.join(failed)}'s Drive.)" if failed else ""
-    what = f"for “{words}”" if words else "(the latest changed)"
+    what = [f"for “{words}”" if words else "", "changed by you" if by_me else ""]
+    if args.get("after") or args.get("before"):
+        span = [f"from {str(args['after']).strip()}" if args.get("after") else ""]
+        span.append(f"to {str(args['before']).strip()}" if args.get("before") else "")
+        what.append(("changed " if not by_me else "") + " ".join(x for x in span if x))
+    what = " ".join(x for x in what if x) or "(the latest changed)"
     if not out:
         return ToolResult(f"No files {what}.{lost}")
+    order = "the latest first" if not words else "the best matches first"
     return ToolResult(
-        f"Files {what} (Drive searches names and the text inside files, scans too; drive_read(id) to read one):\n"
-        + "\n\n".join(out)
-        + lost
+        f"Files {what}, {order} (Drive searches names and the text inside files, scans too; drive_read(id) to read "
+        f"one):\n" + "\n\n".join(out) + lost
     )
 
 
@@ -770,11 +824,14 @@ def register(reg: Registry) -> None:
         Tool(
             "drive_search",
             "Search the user's Google Drive: names and the text inside files (PDFs and scans too). Without words, "
-            "the latest changed files. Returns ids, names, kinds, dates and folders.",
+            "the latest changed files. Returns ids, names, kinds, when and by whom changed, and folders.",
             params(
                 [],
                 query=string("Words to find, e.g. 'boiler warranty' or 'council tax 2026'"),
                 type=string("Optional: folder, doc, sheet, slides, pdf or image"),
+                changed_by_me={"type": "boolean", "description": "Only files the user changed themselves"},
+                after=string("Optional: changed on or after this day, YYYY-MM-DD"),
+                before=string("Optional: changed on or before this day, YYYY-MM-DD"),
                 account=ACCOUNT_ARG,
             ),
             drive_search,
