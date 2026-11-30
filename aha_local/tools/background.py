@@ -38,6 +38,7 @@ MAX_PROMPT = 2000
 MAX_LAST = 4000  # the previous wakeup's whole note, given to the next one
 IDLE_AFTER = 5 * 60  # seconds without input from anyone before a wakeup runs
 CHECK_EVERY = 30.0
+NOW_EVERY = 1.0  # while a Run now waits for the model: it starts as soon as the model is free
 MAX_AT = 6
 REPEATS = ("once", "daily", "weekly", "monthly")
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -695,7 +696,12 @@ class Runner:
                 await self.tick()
             except Exception:
                 log.exception("background tick failed")
-            await asyncio.sleep(CHECK_EVERY)
+            await asyncio.sleep(NOW_EVERY if self.asked() else CHECK_EVERY)
+
+    def asked(self) -> bool:
+        """A Run now waits (2026-11-30: it waited for the next 30-second look when the model was busy, and the
+        person pressed it again)."""
+        return any((e.get("schedule") or {}).get("now") for a in self.accounts.all() for e in topics.all_topics(a))
 
     async def tick(self, now: float | None = None) -> None:
         now = time.time() if now is None else now
@@ -711,4 +717,6 @@ class Runner:
         if self.agent.busy() or not (asked or (due and self.agent.idle(now))):
             return
         _, account, n, s = min(asked or due, key=lambda d: d[0])
+        if s.get("now"):  # started: no longer waiting (its planned next keeps its time: `finish` keeps one ahead)
+            change(account, n, lambda s: {k: v for k, v in s.items() if k != "now"})
         await self.agent.start_wake(account, n, wake_prompt(s, now, self.tz))

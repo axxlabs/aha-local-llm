@@ -178,6 +178,7 @@ def for_app(entry: dict) -> dict:
             "next": s.get("next", 0),
             "checks": s.get("checks", 0),
             "paused": bool(s.get("paused")),
+            **({"starting": True} if s.get("now") else {}),  # a Run now waiting for the model
         }
     return out
 

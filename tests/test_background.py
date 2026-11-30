@@ -419,3 +419,16 @@ async def test_the_strip_edit_sets_times_from_its_line(runner, agent, llm, chat,
     assert background.edit(fe, n, {"when": "once 2020-01-01 09:00"}) == "2020-01-01 09:00 has passed"
     assert background.edit(fe, n, {"every": 900}) == ""
     assert "repeat" not in background.schedule_of(fe, n)
+
+
+async def test_run_now_waits_visibly_and_starts_once_the_model_is_free(runner, agent, llm, chat, accounts):
+    """2026-11-30: Run now pressed while the model was busy waited for the next 30-second look; pressed again."""
+    fe = person(accounts)
+    n = waiting_topic(fe)
+    assert background.run_now(fe, n)
+    assert runner.asked() and topics.for_app(topics.get(fe, n))["schedule"]["starting"]  # the strip says so
+    llm.call("check_result", outcome="waiting", message="nothing yet")
+    await runner.tick()
+    assert "starting" not in topics.for_app(topics.get(fe, n))["schedule"] and not runner.asked()  # it started
+    await settle(agent)
+    assert topics.get(fe, n)["schedule"]["checks"] == 1
