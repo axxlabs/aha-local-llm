@@ -17,7 +17,7 @@ import pytest
 
 from aha_local.agent import Agent
 from aha_local.policy import chats
-from aha_local.tools import browser, browser_page, logins, signins
+from aha_local.tools import browser, browser_page, signins
 from aha_local.tools.browser_pool import BrowserPool, BrowserSession
 
 from .conftest import person, settle
@@ -316,10 +316,9 @@ async def test_the_person_types_the_password_and_the_model_never_sees_it(setup, 
         ("Site", "waitrose.com", "info"),
         ("Email or username", "", "text"),
         ("Password", "", "secret"),
-        ("Save this login on this computer", "false", "bool"),  # off unless they tick it (SPEC §5.8)
     ]
     assert c["buttons"] == ["Sign in", "Don't"] and c.get("image")
-    await agent.approval_reply(fe, c["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD, "false"])
+    await agent.approval_reply(fe, c["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD])
     await settle(agent)
     page = fake.contexts[-1]
     assert page.fields == {"e1": "fe@example.com", "e2": PASSWORD}
@@ -329,7 +328,7 @@ async def test_the_person_types_the_password_and_the_model_never_sees_it(setup, 
     # The page echoed it back; the model saw it masked.
     assert "••••" in json.dumps(llm.requests[-1]["messages"], ensure_ascii=False)
     assert "Signed in on waitrose.com." in recorded
-    assert not (fe.dir / logins.FILE).exists()  # the box wasn't ticked: nothing saved
+    assert not (fe.dir / "logins.json").exists()  # nothing they typed is kept: cookies keep them signed in
     assert await signins.sites(fe, pool.for_account(fe.id)) == ["waitrose.com"]
     raw = (fe.dir / signins.FILE).read_bytes()
     assert b"s3ss10n" not in raw and b"waitrose" not in raw and PASSWORD.encode() not in raw  # encrypted at rest
@@ -383,7 +382,7 @@ async def test_sign_ins_come_back_only_for_the_same_person_and_can_be_forgotten(
     agent, pool, fake = setup
     fe, hb = person(accounts), accounts.create("Hb")
     card = await start_sign_in(agent, llm, chat, fe)
-    await agent.approval_reply(fe, card.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD, "false"])
+    await agent.approval_reply(fe, card.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD])
     await settle(agent)
 
     await pool.close(fe.id)  # the agent restarting: the connection goes…
@@ -472,57 +471,12 @@ async def login(agent, llm, chat, account, url="https://www.waitrose.com/login",
     await agent.inbound(account, "sign in to Waitrose")
 
 
-async def test_a_saved_login_signs_in_without_a_card_and_reads_the_same(setup, llm, chat, accounts):
-    """SPEC §5.8: the box ticked, the next login needs no card; the model can't tell the difference."""
-    agent, _, fake = setup
-    fe = person(accounts)
-    await login(agent, llm, chat, fe)
-    card = await chat.next()
-    await agent.approval_reply(fe, card.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD, "true"])
-    await settle(agent)
-    with_card = [m["content"] for m in llm.requests[-1]["messages"] if m.get("role") == "tool"][-1]
-    assert logins.get(fe, "www.waitrose.com") == {
-        "username": "fe@example.com",
-        "password": PASSWORD,
-        "saved": logins.get(fe, "waitrose.com")["saved"],
-    }
-    assert PASSWORD.encode() not in (fe.dir / logins.FILE).read_bytes()  # encrypted at rest
-    assert logins.sites(fe) == {"waitrose.com"}
-
-    fake.contexts[-1].cookies.clear()  # the site ended the session
-    fake.contexts[-1].fields.clear()
-    cards = len([m for m in chat.sent if m.card])
-    await login(agent, llm, chat, fe)
-    await settle(agent)
-    assert len([m for m in chat.sent if m.card]) == cards  # no card this time
-    without = [m["content"] for m in llm.requests[-1]["messages"] if m.get("role") == "tool"][-1]
-    assert fake.contexts[-1].url.endswith("/home")
-    assert without.split(" The page now")[0] == with_card.split(" The page now")[0] == "Signed in on waitrose.com."
-    assert PASSWORD not in everything_recorded(agent, llm, chat, fe)
-    await agent.browser_actions.forget_site(
-        fe, "www.waitrose.com", via="chat"
-    )  # forgetting the site takes its saved login too
-    assert not (fe.dir / logins.FILE).exists()
-
-
-async def test_a_saved_login_that_no_longer_works_falls_back_to_the_card(setup, llm, chat, accounts):
-    agent, _, fake = setup
-    fe = person(accounts)
-    logins.save(fe, "www.waitrose.com", "fe@example.com", "wrong")
-    await login(agent, llm, chat, fe)
-    card = await chat.next()
-    assert card.card["kind"] == "signin"  # the saved one led back to the form
-    await agent.approval_reply(fe, card.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD, "false"])
-    await settle(agent)
-    assert fake.contexts[-1].url.endswith("/home")
-
-
-async def test_a_one_time_code_is_its_own_card_and_never_saved(setup, llm, chat, accounts):
+async def test_a_one_time_code_is_its_own_card(setup, llm, chat, accounts):
     agent, _, fake = setup
     fe = person(accounts)
     await login(agent, llm, chat, fe, url="https://www.waitrose.com/login/2fa")
     first = await chat.next()
-    await agent.approval_reply(fe, first.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD, "true"])
+    await agent.approval_reply(fe, first.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD])
     code = await chat.next()
     assert code.card["title"] == "Enter the code for waitrose.com?"
     assert [(f["label"], f["kind"]) for f in code.card["fields"]] == [("Site", "info"), ("Code", "secret")]
@@ -531,7 +485,6 @@ async def test_a_one_time_code_is_its_own_card_and_never_saved(setup, llm, chat,
     assert fake.contexts[-1].url.endswith("/home") and fake.contexts[-1].fields["e3"] == CODE
     recorded = everything_recorded(agent, llm, chat, fe)
     assert CODE not in recorded and PASSWORD not in recorded
-    assert logins.get(fe, "waitrose.com")["password"] == PASSWORD  # the password, never the code
 
 
 async def test_a_two_step_login_types_the_password_on_the_next_page(setup, llm, chat, accounts):
@@ -539,7 +492,7 @@ async def test_a_two_step_login_types_the_password_on_the_next_page(setup, llm, 
     fe = person(accounts)
     await login(agent, llm, chat, fe, url="https://www.waitrose.com/login/email-first")
     card = await chat.next()
-    await agent.approval_reply(fe, card.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD, "false"])
+    await agent.approval_reply(fe, card.card["id"], "approve", ["waitrose.com", "fe@example.com", PASSWORD])
     await settle(agent)
     page = fake.contexts[-1]
     assert page.fields == {"e1": "fe@example.com", "e2": PASSWORD} and page.url.endswith("/home")

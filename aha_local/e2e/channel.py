@@ -590,12 +590,10 @@ class Channel:
         await r.reply({"t": "error", "code": "bad_value"})
 
     async def _browser(self, r: Request) -> None:
-        """Settings → Your browser (SPEC §3.4, §5.7, §5.8, §7.4): what it remembers, trust, saved logins."""
+        """Settings → Your browser (SPEC §3.4, §5.7, §7.4): what it remembers, and trust."""
         t, site = r.msg.get("t"), clean_text(r.msg.get("site"), 255) or ""
         browser = self.agent.browser_actions if self.agent is not None else None
-        if t == "login_forget" and site:
-            actions.forget_login(r.account, site, via="settings")
-        elif t == "browser_trust" and isinstance(r.msg.get("trusted"), bool):
+        if t == "browser_trust" and isinstance(r.msg.get("trusted"), bool):
             if not actions.set_trust(r.account, site, r.msg["trusted"], via="settings"):
                 await r.reply({"t": "error", "code": "bad_site"})
         elif t == "browser_forget" and site and browser is not None:
@@ -805,7 +803,6 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "browser_forget": Channel._browser,
     "browser_clear": Channel._browser,
     "browser_trust": Channel._browser,
-    "login_forget": Channel._browser,
     "connections_request": Channel._connections,
     "email_disconnect": Channel._connections,
     "devices_request": Channel._devices,

@@ -80,3 +80,16 @@ def test_topics_from_before_seen_have_everything_up_to_now_seen(tmp_path):
     assert upgrade(v) == ["topics_seen"]
     assert topics.get(acct, n)["seen"] == 7
     assert topics.get(acct, topics.new(acct))["seen"] == 0
+
+
+def test_saved_logins_are_deleted(tmp_path):
+    """m0015: passwords saved on a login card go; signing in stays the browser's cookies (SPEC §5.8)."""
+    from aha_local.accounts import Accounts
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    v.write_json(acct.dir / "logins.json", {"logins": {"waitrose.com": {"username": "a", "password": "p"}}})
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 14}))
+    assert upgrade(v) == ["saved_logins_deleted"]
+    assert not (acct.dir / "logins.json").exists()
+    assert upgrade(v) == []  # nothing left to do

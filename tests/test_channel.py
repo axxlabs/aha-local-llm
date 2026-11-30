@@ -308,7 +308,7 @@ async def test_revoking_another_device(tmp_path):
 
 async def test_settings_show_and_forget_what_the_browser_remembers(tmp_path):
     """Settings → Your browser (SPEC §7.4): the sites, Forget one, Clear browser data."""
-    from aha_local.tools import logins, signins
+    from aha_local.tools import signins
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
@@ -321,19 +321,13 @@ async def test_settings_show_and_forget_what_the_browser_remembers(tmp_path):
         {
             "t": "browser",
             "sites": [
-                {"site": "news.example", "trusted": False, "login_saved": False},
-                {"site": "waitrose.com", "trusted": False, "login_saved": False},
+                {"site": "news.example", "trusted": False},
+                {"site": "waitrose.com", "trusted": False},
             ],
         }
     ]
-    logins.save(acct, "www.waitrose.com", "ana@example.com", "pw-not-shown")
-    await phone.send({"t": "browser_request"})
-    sent = phone.inbox()[0]["sites"]
-    assert sent[1]["login_saved"] and "pw-not-shown" not in json.dumps(sent) and "ana@" not in json.dumps(sent)
-    await phone.send({"t": "login_forget", "site": "waitrose.com"})  # the Login saved toggle: the site stays
-    assert phone.inbox()[0]["sites"][1] == {"site": "waitrose.com", "trusted": False, "login_saved": False}
     await phone.send({"t": "browser_forget", "site": "waitrose.com"})
-    left = [{"site": "news.example", "trusted": False, "login_saved": False}]
+    left = [{"site": "news.example", "trusted": False}]
     assert phone.inbox()[0]["sites"] == left
     await phone.send({"t": "browser_forget", "site": 5})  # malformed: nothing forgotten
     assert phone.inbox()[0]["sites"] == left
@@ -396,9 +390,7 @@ async def test_settings_trust_sites_and_forget_memories(tmp_path):
     phone.inbox()
     acct = rig.accounts.find("Ana")
     await phone.send({"t": "browser_trust", "site": "www.waitrose.com", "trusted": True})
-    assert phone.inbox() == [
-        {"t": "browser", "sites": [{"site": "waitrose.com", "trusted": True, "login_saved": False}]}
-    ]
+    assert phone.inbox() == [{"t": "browser", "sites": [{"site": "waitrose.com", "trusted": True}]}]
     await phone.send({"t": "browser_trust", "site": "192.168.1.1", "trusted": True})
     assert phone.inbox()[0] == {"t": "error", "code": "bad_site"}
     await phone.send({"t": "browser_trust", "site": "waitrose.com", "trusted": False})

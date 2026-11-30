@@ -75,7 +75,6 @@ class TaskState:
     secrets: list[str] = field(default_factory=list)
     sign_in_page: str = ""  # the site, when the latest page is a sign-in form (SPEC §3.4 "Signing in")
     login_tried: bool = False  # browser_login ran in this task (whatever happened)
-    saved_login_failed: set[str] = field(default_factory=set)  # hosts whose saved login led back to a form
     challenge_page: str = ""  # the site, when the latest page shows an "are you human?" check
     human_check_offered: bool = False  # a check card was shown in this task
     human_check_asked: bool = False  # browser_human_check was refused once with no check found (it asks again)

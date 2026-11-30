@@ -53,9 +53,6 @@
       "site",
       "trusted"
     ],
-    "login_forget": [
-      "site"
-    ],
     "connections_request": [],
     "email_disconnect": [
       "email?"

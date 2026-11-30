@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from ..approvals import Field
 from ..items import Image
 from ..policy.urls import check_url
-from . import guard, human, logins, signins
+from . import guard, human, signins
 from .browser_page import call_with_snapshot, current_url, human_type, is_sign_in_form, run_code, screenshot
 from .registry import ToolContext, ToolResult, redact
 
@@ -28,7 +28,6 @@ LOGIN_BOX = re.compile(r'^\s*- textbox "([^"]*)"[^\n]*?\[ref=((?:f\d+)?e\d+)\]',
 CODE_LABEL = re.compile(r"one[- ]time|verification|security code|\bcode\b|\botp\b|2fa", re.I)
 PASSWORD_LABEL = re.compile(r"pass ?word|passcode|passwort|mot de passe|senha|contrase|\bpin\b", re.I)
 USER_LABEL = re.compile(r"e-?mail|user ?name|user id|log ?in|sign ?in|phone|mobile|account", re.I)
-SAVE_LABEL = "Save this login on this computer"
 WAIT_AFTER_SUBMIT = 2.5
 
 
@@ -72,7 +71,8 @@ async def look(session, ctx: ToolContext, wait: bool = True) -> tuple[ToolResult
 
 
 async def browser_login(args: dict, ctx: ToolContext) -> ToolResult:
-    """Sign the person in on the current page (SPEC §5.8): a saved login, or a login card; a code card if asked.
+    """Sign the person in on the current page (SPEC §5.8): a login card, and a code card if asked. Nothing they
+    type is kept: staying signed in is the browser's cookies (2026-11-30: "let's not save the credentials anymore").
 
     The model gives nothing and learns only whether they're signed in now."""
     session = ctx.browser
@@ -86,7 +86,7 @@ async def browser_login(args: dict, ctx: ToolContext) -> ToolResult:
     if urlsplit(url).scheme != "https":
         return ToolResult("Signing in only works on secure (https) pages. Tell the user.", error=True)
     # The exact host: on shared hosting (x.herokuapp.com, y.github.io) the site alone would let a look-alike page
-    # borrow a trusted name, and a saved login is only ever typed where it was saved.
+    # borrow a trusted name.
     host = (urlsplit(url).hostname or site).lower().removeprefix("www.")
     page, fields = await look(session, ctx, wait=False)
     if not (is_sign_in_form(ctx.task.last_snapshot, url) or fields.code):
@@ -95,21 +95,13 @@ async def browser_login(args: dict, ctx: ToolContext) -> ToolResult:
             error=True,
         )
     if fields.username or fields.passwords:
-        saved = None if host in ctx.task.saved_login_failed else logins.get(ctx.account, host)
-        if saved:
-            username, password, keep = saved.get("username", ""), saved["password"], False
-        else:
-            card = [Field("Site", host, "info")]
-            first = len(card)
-            card += [Field("Email or username", "", "text"), Field("Password", "", "secret")]
-            card.append(Field(SAVE_LABEL, "false", "bool"))
-            decision, refused = await guard.ask(
-                ctx, "signin", f"Sign in to {host}?", card, await screenshot(session), "Don't ask for it in the chat."
-            )
-            if refused:
-                return refused
-            username, password = decision.values[first], decision.values[first + 1]
-            keep = decision.values[first + 2] == "true"
+        card = [Field("Site", host, "info"), Field("Email or username", "", "text"), Field("Password", "", "secret")]
+        decision, refused = await guard.ask(
+            ctx, "signin", f"Sign in to {host}?", card, await screenshot(session), "Don't ask for it in the chat."
+        )
+        if refused:
+            return refused
+        username, password = decision.values[1], decision.values[2]
         if password:
             ctx.task.secrets.append(password)
         if (
@@ -124,13 +116,7 @@ async def browser_login(args: dict, ctx: ToolContext) -> ToolResult:
             if not await type_secret(session, ref, password, submit=i == len(fields.passwords) - 1):
                 return ToolResult("Typing into the sign-in form failed. Take a snapshot and try again.", error=True)
         page, fields = await look(session, ctx)
-        if saved and fields.passwords:  # back at a sign-in form: the saved login no longer works
-            ctx.task.saved_login_failed.add(host)
-            log.info("a saved login led back to a sign-in form; asking the person")
-            return await browser_login(args, ctx)
-        if keep and password and not fields.passwords:
-            logins.save(ctx.account, host, username, password)
-    if fields.code and not fields.passwords:  # a one-time code: asked every time, never saved
+    if fields.code and not fields.passwords:  # a one-time code: asked every time
         decision, refused = await guard.ask(
             ctx,
             "signin",
