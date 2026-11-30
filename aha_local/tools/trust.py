@@ -80,8 +80,19 @@ def _save(account: Account, found: dict) -> None:
     account.vault.write_json(account.dir / FILE, {"dests": found})
 
 
+def is_person(dest: str) -> bool:
+    return dest.startswith(("chat:", "email:"))
+
+
+def _root(found: dict, dest: str) -> str:
+    """The person a chat or address was linked to by the person (one level deep: links always point at a root)."""
+    to = found.get(dest, {}).get("as")
+    return to if isinstance(to, str) and to in found else dest
+
+
 def level(account: Account, dest: str) -> str:
-    return str(_load(account).get(dest, {}).get("level", ASK))
+    found = _load(account)
+    return str(found.get(_root(found, dest), {}).get("level", ASK))
 
 
 def covers(have: str, need: str, dest: str) -> bool:
@@ -92,7 +103,8 @@ def covers(have: str, need: str, dest: str) -> bool:
 def trusted(account: Account, places: list[tuple[str, str]]) -> bool:
     """Every place trusted enough for what the action needs there."""
     found = _load(account)
-    return bool(places) and all(covers(str(found.get(d, {}).get("level", ASK)), need, d) for d, need in places)
+    have = lambda d: str(found.get(_root(found, d), {}).get("level", ASK))  # noqa: E731
+    return bool(places) and all(covers(have(d), need, d) for d, need in places)
 
 
 def seen(account: Account, places: list[tuple[str, str]]) -> None:
@@ -103,7 +115,8 @@ def seen(account: Account, places: list[tuple[str, str]]) -> None:
             continue
         entry = found.get(dest, {})
         if not entry and len(found) >= MAX_DESTS:  # full: the least asked, untrusted, makes room
-            spare = [k for k, v in found.items() if v.get("level", ASK) == ASK]
+            linked = {v.get("as") for v in found.values()}
+            spare = [k for k, v in found.items() if v.get("level", ASK) == ASK and "as" not in v and k not in linked]
             if not spare:
                 continue
             del found[min(spare, key=lambda k: (found[k].get("n", 0), found[k].get("last", 0)))]
@@ -112,11 +125,54 @@ def seen(account: Account, places: list[tuple[str, str]]) -> None:
 
 
 def set_level(account: Account, dest: str, new: str) -> bool:
-    """The person's choice. False for a place no card ever went to, or a level it doesn't have."""
+    """The person's choice, for the person it's linked to if it is. False for a place no card ever went to, or a
+    level it doesn't have."""
     found = _load(account)
     if dest not in found or new not in levels_of(dest):
         return False
-    found[dest] = {**found[dest], "level": new}
+    root = _root(found, dest)
+    found[root] = {**found[root], "level": new}
+    _save(account, found)
+    return True
+
+
+def link(account: Account, dest: str, to: str) -> bool:
+    """The person says this chat or address is the same person as another (SPEC §5.7 "Same person"): one row, one
+    trust. Both must be people a card went to. What was linked to `dest` follows it. The trust is the lower of the
+    two, so linking never trusts more than either did."""
+    found = _load(account)
+    if dest not in found or to not in found or not is_person(dest) or not is_person(to):
+        return False
+    root = _root(found, to)
+    if _root(found, dest) == root:
+        return False
+    order = LEVELS["chat"]
+    low = min(order.index(level(account, dest)), order.index(level(account, root)))
+    for k, v in list(found.items()):
+        if k == dest or v.get("as") == dest:
+            found[k] = {key: val for key, val in v.items() if key != "level"} | {"as": root}
+    found[root] = {**found[root], "level": order[low]}
+    _save(account, found)
+    return True
+
+
+def unlink(account: Account, dest: str) -> bool:
+    """Undo a link: this chat or address is its own row again, asking, until the person chooses. A row others
+    were linked to hands the group to the next one, which keeps the trust."""
+    found = _load(account)
+    if dest not in found or not is_person(dest):
+        return False
+    if "as" in found[dest]:
+        found[dest] = {k: v for k, v in found[dest].items() if k != "as"} | {"level": ASK}
+    else:
+        members = [k for k, v in found.items() if v.get("as") == dest]
+        if not members:
+            return False
+        heir = members[0]
+        found[heir] = {k: v for k, v in found[heir].items() if k != "as"} | {"level": found[dest].get("level", ASK)}
+        for k in members[1:]:
+            found[k] = {**found[k], "as": heir}
+        found[dest] = {**found[dest], "level": ASK}
     _save(account, found)
     return True
 
@@ -138,19 +194,32 @@ def label(dest: str) -> tuple[str, str]:
 
 
 def listing(account: Account) -> list[dict]:
-    """The Security pane: the most trusted first, then the most asked."""
+    """The Security pane: one row per place, a linked person's chats and addresses together (`members`), the most
+    trusted first, then the most asked."""
+    found = _load(account)
+    groups: dict[str, list[str]] = {}
+    for dest in found:
+        groups.setdefault(_root(found, dest), []).append(dest)
     out = []
-    for dest, v in _load(account).items():
-        name, how = label(dest)
+    for root, members in groups.items():
+        members.sort(key=lambda d: (d != root, d))
+        name, how = label(root)
+        v = found[root]
         out.append(
             {
-                "dest": dest,
+                "dest": root,
                 "name": name,
-                "how": how,
-                "count": int(v.get("n", 0)),
-                "last": int(v.get("last", 0)),
+                "how": ", ".join(dict.fromkeys(label(d)[1] for d in members)) if len(members) > 1 else how,
+                "count": sum(int(found[d].get("n", 0)) for d in members),
+                "last": max(int(found[d].get("last", 0)) for d in members),
                 "level": str(v.get("level", ASK)),
-                "levels": list(levels_of(dest)),
+                "levels": list(levels_of(root)),
+                **(
+                    {"members": [{"dest": d, "name": label(d)[0], "how": label(d)[1]} for d in members]}
+                    if len(members) > 1
+                    else {}
+                ),
+                **({"person": True} if is_person(root) else {}),
             }
         )
     # The most trusted first (2026-11-30, the person's call), then the most asked

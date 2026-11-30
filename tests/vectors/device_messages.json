@@ -96,6 +96,10 @@
     "security_set": [
       "dest",
       "level"
+    ],
+    "security_link": [
+      "dest",
+      "to"
     ]
   },
   "computer": {

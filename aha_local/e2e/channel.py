@@ -607,6 +607,11 @@ class Channel:
             ok = isinstance(dest, str) and isinstance(level, str)
             if not ok or not actions.set_trust(r.account, dest, level, via="security"):
                 await r.reply({"t": "error", "code": "bad_value"})
+        if r.msg.get("t") == "security_link":  # "Same person as…"; `to` "" undoes it
+            dest, to = r.msg.get("dest"), r.msg.get("to")
+            ok = isinstance(dest, str) and isinstance(to, str)
+            if not ok or not actions.link_person(r.account, dest, to, via="security"):
+                await r.reply({"t": "error", "code": "bad_value"})
         await r.reply({"t": "security", "items": trust.listing(r.account)})
 
     async def _seen(self, r: Request) -> None:
@@ -811,6 +816,7 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "browser_clear": Channel._browser,
     "security_request": Channel._security,
     "security_set": Channel._security,
+    "security_link": Channel._security,
     "connections_request": Channel._connections,
     "email_disconnect": Channel._connections,
     "devices_request": Channel._devices,

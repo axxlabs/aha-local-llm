@@ -34,3 +34,29 @@ def test_levels_cover_the_ones_below_and_every_place_must_be_trusted(accounts):
     assert not trust.trusted(fe, [])
     assert trust.label("chat:whatsapp.com:Natalia") == ("Natalia", "whatsapp.com")
     assert trust.label("email_archive") == ("Email: archive", "")
+
+
+def test_the_same_person_on_two_channels_is_one_row_and_can_be_split_again(accounts):
+    fe = accounts.create("Fe")
+    chat, mail, site = "chat:whatsapp.com:Natalia X", "email:natalia@x.com", "site:waitrose.com"
+    for d in (chat, chat, mail, site):
+        trust.seen(fe, [(d, "message" if d != site else "read")])
+    trust.set_level(fe, chat, "message")
+    assert not trust.link(fe, mail, site) and not trust.link(fe, mail, "email:never@x.com")  # people a card went to
+    assert trust.link(fe, mail, chat)
+    assert not trust.trusted(fe, [(mail, "message")])  # linked at the lower of the two: Always ask
+    trust.set_level(fe, mail, "message")  # set on either, it's the person's
+    assert trust.trusted(fe, [(mail, "message")]) and trust.trusted(fe, [(chat, "message")])
+    [row] = [e for e in trust.listing(fe) if e["dest"] == chat]
+    assert row["count"] == 3 and row["how"] == "whatsapp.com, email" and row["person"]
+    assert [m["dest"] for m in row["members"]] == [chat, mail]
+    assert len(trust.listing(fe)) == 2
+    # Undone: the address is its own row again, asking; the chat keeps the trust
+    assert trust.unlink(fe, mail)
+    assert not trust.trusted(fe, [(mail, "message")]) and trust.trusted(fe, [(chat, "message")])
+    assert len(trust.listing(fe)) == 3 and not trust.unlink(fe, mail)
+    # Unlinking the row others joined: the next one takes the group and its trust
+    trust.link(fe, mail, chat)
+    trust.set_level(fe, chat, "message")
+    assert trust.unlink(fe, chat)
+    assert trust.trusted(fe, [(mail, "message")]) and not trust.trusted(fe, [(chat, "message")])

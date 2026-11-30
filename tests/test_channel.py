@@ -404,6 +404,12 @@ async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memori
     await phone.send({"t": "browser_clear"})
     phone.inbox()
     assert trust.level(acct, "site:waitrose.com") == "read"  # the browser's data isn't Security's
+    trust.seen(acct, [("email:natalia@x.com", "message")])
+    await phone.send({"t": "security_link", "dest": "email:natalia@x.com", "to": "chat:whatsapp.com:Natalia"})
+    natalia = next(e for e in phone.inbox()[0]["items"] if e["name"] == "Natalia")
+    assert natalia["how"] == "whatsapp.com, email" and natalia["count"] == 3
+    await phone.send({"t": "security_link", "dest": "email:natalia@x.com", "to": ""})  # undone
+    assert len(phone.inbox()[0]["items"]) == 3
 
     keep, drop = memory.add_fact(acct, "Prefers window seats"), memory.add_fact(acct, "Lives in Leeds")
     await phone.send({"t": "memory_forget", "id": drop["id"]})

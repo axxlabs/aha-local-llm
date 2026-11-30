@@ -56,6 +56,14 @@ def set_trust(account: Account, dest: str, level: str, via: str) -> bool:
     return True
 
 
+def link_person(account: Account, dest: str, to: str, via: str) -> bool:
+    """Security's "Same person as…" (SPEC §5.7); `to` "" undoes it."""
+    done = trust.link(account, dest, to) if to else trust.unlink(account, dest)
+    if done:
+        account.audit({"linked" if to else "unlinked": dest, **({"to": to} if to else {}), "via": via})
+    return done
+
+
 async def disconnect_email(account: Account, email: str, via: str) -> bool:
     """One connected address, from Settings. Never every one: a message without an address does nothing (every
     one is only `aha` on the computer). False if there was nothing to do."""
