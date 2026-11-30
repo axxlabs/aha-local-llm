@@ -181,7 +181,9 @@ async def test_a_never_ending_topic_isnt_closed(runner, agent, llm, chat, accoun
     assert background.NEVER_DONE in llm.requests[0]["messages"][-1]["content"]
 
 
-async def test_a_message_stops_a_running_wakeup_and_gets_the_model(runner, agent, llm, chat, accounts):
+async def test_a_message_waits_for_a_running_check_and_runs_right_after(runner, agent, llm, chat, accounts):
+    """2026-11-30: "a bg task shouldn't stop when a message comes": the check finishes and reports; the message
+    waits for it (shown as waiting behind that topic), then gets its answer."""
     fe = person(accounts)
     n = waiting_topic(fe)
     idle(agent)
@@ -194,16 +196,19 @@ async def test_a_message_stops_a_running_wakeup_and_gets_the_model(runner, agent
         return await real(messages, *a, **kw)
 
     llm.chat = slow
+    llm.call("check_result", outcome="waiting", message="no reply from Sam yet")
     await runner.tick()
     await asyncio.sleep(0.05)
     assert agent.busy() and not agent.running  # a wakeup runs; no person's request does
     llm.answer("Hello!")
     await agent.inbound(fe, "hi")
+    await asyncio.sleep(0.05)
+    assert agent.busy() and agent.session(fe).queue  # the check goes on; the message waits behind it
+    gate.set()
     await settle(agent)
-    assert chat.texts() == ["Hello!"]
+    assert chat.texts() == ["Hello!"]  # answered once the check was done
     s = topics.get(fe, n)["schedule"]
-    assert s["next"] <= time.time() and s["checks"] == 0  # it runs again at the next idle time
-    assert not agent.idle()
+    assert s["checks"] == 1 and s["last_how"] == "waiting" and s["next"] > time.time()  # the check finished
 
 
 async def test_one_wakeup_at_a_time_the_most_overdue_first(runner, agent, llm, accounts):

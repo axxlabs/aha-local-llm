@@ -274,18 +274,6 @@ class Agent:
         self.last_activity = time.monotonic()
         self.last_input = time.time()
 
-    async def _yield_to_people(self, answering: str = "") -> None:
-        """Someone wrote or answered a card: a background check that's working (not waiting on a card, nor the
-        one being answered) stops, so the model is theirs. It runs again at the next idle time."""
-        for address, live in list(self.sessions.items()):
-            task = live.task
-            if not live.wake or task is None or address == answering:
-                continue
-            if self.approvals.pending_for(address) is not None:
-                continue
-            task.cancel()
-            await asyncio.wait({task}, timeout=10)
-
     # ---- outbound
 
     async def send(
@@ -320,7 +308,9 @@ class Agent:
     async def _inbound(self, account: Account, text: str, image: Image | None, topic: int) -> None:
         text = text.strip()
         self._input()
-        await self._yield_to_people()
+        # A topic checking on its own goes on (2026-11-30: "a bg task shouldn't stop when a message comes"): the
+        # message waits for it, as for any run in another topic, and runs right after (`_start`). Only Stop or
+        # "stop" in its topic stops it.
         self.llm.wrote(account.address)  # their cache slot is the newest to keep (SPEC §3.2)
         account.transcript({"kind": "user", "text": text, "image": bool(image)})
         if image is not None:
@@ -371,7 +361,6 @@ class Agent:
     ) -> None:
         account.transcript({"kind": "approval_reply", "id": approval_id, "decision": decision})
         self._input()
-        await self._yield_to_people(answering=account.address)
         await self.approvals.answer(account, approval_id, decision, values, note, always)
 
     def _cancel_card(self, account: Account, topic: int) -> None:
