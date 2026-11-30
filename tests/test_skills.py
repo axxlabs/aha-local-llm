@@ -28,7 +28,7 @@ def test_the_model_file_loads_only_for_its_model(accounts):
     base, own = context.system_prompt("qwen3.6-35b"), context.system_prompt(THREE_BIT)
     assert (
         own.startswith(base)
-        and "Each reply calls tools" in own
+        and "A reply without one ends the task" in own
         and "DD/MM/YYYY" not in own
         and "Never build a URL from memory" in own
     )

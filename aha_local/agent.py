@@ -779,6 +779,11 @@ class Agent:
                     task.append({"role": "user", "content": background.REPORT_RETRY})
                     continue
                 return answer, text
+            # Words with a tool call are said to the person, and the work goes on (2026-11-30): talking no longer
+            # means ending the task, so the model has no reason to stop and announce a plan. Not in a wakeup.
+            said = messages.split_replies(reply.content or "")[0].strip()
+            if said and not quiet:
+                await self.send(account, said)
             task.append(
                 {
                     "role": "assistant",

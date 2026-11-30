@@ -30,6 +30,15 @@ async def test_quick_replies_go_as_buttons_out_of_the_text(agent, llm, chat, acc
     assert turns[-1]["content"] == "Two tables are free. Which one?"  # the topic's record has no tag either
 
 
+async def test_words_with_a_tool_call_are_said_and_the_work_goes_on(agent, llm, chat, accounts):
+    llm.call("current_time", said="Checking the time.\n<replies>\nYes\n</replies>")
+    llm.answer("It's time.")
+    await say(agent, "what time is it?")
+    await settle(agent)
+    assert chat.texts() == ["Checking the time.", "It's time."]
+    assert chat.sent[0].replies == []  # the work goes on: nothing to tap yet
+
+
 def test_reading_quick_replies():
     split = messages.split_replies
     assert split("Hi") == ("Hi", [])

@@ -69,8 +69,8 @@ class FakeLLM:
     def answer(self, text: str) -> None:
         self.script.append(Reply(text))
 
-    def call(self, name: str, **args) -> None:
-        self.script.append(Reply("", [ToolCall(f"c{len(self.script)}", name, json.dumps(args))]))
+    def call(self, name: str, said: str = "", **args) -> None:
+        self.script.append(Reply(said, [ToolCall(f"c{len(self.script)}", name, json.dumps(args))]))
 
     def queued(self, who) -> bool:
         return who in self.queued_for
