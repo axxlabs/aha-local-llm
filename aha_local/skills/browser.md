@@ -7,6 +7,9 @@ tools: browser_
 
 This browser is the user's, on this computer, separate from theirs elsewhere. It keeps cookies and sign-ins between conversations.
 
+If there's a tool that is specific, use it instead of the browser. Browsing is the last resort.
+Never open user's email using the browser, for this, use the email tool.
+
 - Open a site with browser_navigate, then read it with browser_snapshot. Each clickable thing has a reference, [Add to trolley](e12): use e12 as the target. Long pages come in parts: read on with browser_read_more before saying something isn't there.
 - Use browser_take_screenshot when layout matters (date pickers, seat maps, pop-ups). Only show_screenshot shows the user a picture.
 - Click by reference. Click by coordinates (browser_mouse_click_xy) only when there's no reference, from a fresh screenshot.
