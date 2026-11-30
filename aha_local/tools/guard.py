@@ -51,25 +51,26 @@ def allow_key(action: Action) -> str:
 
 
 def check(ctx: ToolContext, action: Action, tool: str) -> Verdict:
-    """The gate's verdict, then the person's choices: a card ticked trusted in Security (SPEC §5.7), or "always"
-    in this topic, runs without asking. Every card that comes up is counted for Security, shown or not. An
-    address sha wrote itself with data in it asks even when trusted: trust is for where it goes, not for what sha
-    made up (the topic's "always", ticked on that very card, covers it).
-    A run because of trust or an "always" is audited (the tool and what it covers, never the values)."""
+    """The gate's verdict, then the person's choices: where it goes trusted enough in Security (SPEC §5.7), or
+    "always" in this topic, runs without asking. Every card that comes up is counted for Security, shown or not.
+    An address sha wrote itself with data in it asks even on a trusted site: trust is for where it goes, not for
+    what sha made up (the topic's "always", ticked on that very card, covers it). A run because of trust or an
+    "always" is audited (the tool and what it covers, never the values)."""
     verdict = decide(action, facts(ctx))
-    key = allow_key(action)
-    if verdict.outcome != "card" or not key:
+    if verdict.outcome != "card":
         return verdict
-    if ctx.account is not None:
-        trust.seen(ctx.account, key)
-    if ctx.account is not None and verdict.why != "made_up" and key in trust.trusted(ctx.account):
-        verdict = Verdict("run", "trusted", written=verdict.written)
-    elif key in ctx.task.allowed:
-        verdict = Verdict("run", "allowed", written=verdict.written)
+    places = trust.dests(action)
+    if ctx.account is not None and places:
+        trust.seen(ctx.account, places)
+    key = allow_key(action)
+    if ctx.account is not None and verdict.why != "made_up" and trust.trusted(ctx.account, places):
+        verdict, covered = Verdict("run", "trusted", written=verdict.written), ",".join(d for d, _ in places)
+    elif key and key in ctx.task.allowed:
+        verdict, covered = Verdict("run", "allowed", written=verdict.written), key
     else:
         return verdict
     if ctx.account is not None:
-        ctx.account.audit({verdict.why: key, "tool": tool})
+        ctx.account.audit({verdict.why: covered, "tool": tool})
     return verdict
 
 

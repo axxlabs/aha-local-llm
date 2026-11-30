@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Axxlabs Limited
+"""Security by destination (SPEC §5.7): where each action goes, and the trust each needs."""
+
+from __future__ import annotations
+
+from aha_local.policy.gate import Action
+from aha_local.tools import trust
+
+
+def test_where_actions_go_and_what_they_need():
+    assert trust.dests(Action("open", "waitrose.com", "https://waitrose.com/")) == [("site:waitrose.com", "read")]
+    assert trust.dests(Action("type", "waitrose.com")) == [("site:waitrose.com", "write")]
+    assert trust.dests(Action("send", "whatsapp.com", chat="Natalia")) == [("chat:whatsapp.com:Natalia", "message")]
+    assert trust.dests(Action("send", "whatsapp.com")) == []  # no chat named: never trusted
+    assert trust.dests(Action("type", "whatsapp.com")) == []  # typing on a chat site: never trusted
+    two = trust.dests(Action("send", what="email", to=("Sam@x.com", "ana@x.com")))
+    assert two == [("email:sam@x.com", "message"), ("email:ana@x.com", "message")]
+    invite = trust.dests(Action("send", what="calendar_change", to=("sam@x.com",)))
+    assert invite == [("calendar", "allow"), ("email:sam@x.com", "message")]
+    assert trust.dests(Action("send", what="email_archive")) == [("email_archive", "allow")]
+    assert trust.dests(Action("search")) == [("search", "allow")]
+
+
+def test_levels_cover_the_ones_below_and_every_place_must_be_trusted(accounts):
+    fe = accounts.create("Fe")
+    site = [("site:waitrose.com", "read")]
+    trust.seen(fe, [*site, ("email:sam@x.com", "message"), ("email:ana@x.com", "message")])
+    trust.set_level(fe, "site:waitrose.com", "write")
+    assert trust.trusted(fe, site) and trust.trusted(fe, [("site:waitrose.com", "write")])  # write covers read
+    trust.set_level(fe, "email:sam@x.com", "message")
+    assert trust.trusted(fe, [("email:sam@x.com", "message")])
+    assert not trust.trusted(fe, [("email:sam@x.com", "message"), ("email:ana@x.com", "message")])  # Ana asks
+    assert not trust.trusted(fe, [])
+    assert trust.label("chat:whatsapp.com:Natalia") == ("Natalia", "whatsapp.com")
+    assert trust.label("email_archive") == ("Email: archive", "")

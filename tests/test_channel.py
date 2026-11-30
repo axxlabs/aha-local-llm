@@ -386,24 +386,24 @@ async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memori
     await phone.send({"t": "hello", "name": "P"})
     phone.inbox()
     acct = rig.accounts.find("Ana")
-    for key in ("open:waitrose.com", "message:whatsapp.com:Natalia", "message:whatsapp.com:Natalia"):
-        trust.seen(acct, key)
+    for _ in range(2):
+        trust.seen(acct, [("chat:whatsapp.com:Natalia", "message")])
+    trust.seen(acct, [("site:waitrose.com", "read")])
     await phone.send({"t": "security_request"})
     [listing] = phone.inbox()
-    assert [(e["kind"], e["to"], e["count"], e["trusted"]) for e in listing["items"]] == [
-        ("message", "Natalia · whatsapp.com", 2, False),  # the most used first
-        ("browse", "waitrose.com", 1, False),
+    assert [(e["name"], e["how"], e["count"], e["level"]) for e in listing["items"]] == [
+        ("Natalia", "whatsapp.com", 2, "ask"),  # all asking: the most asked first
+        ("waitrose.com", "site", 1, "ask"),
     ]
-    await phone.send({"t": "security_trust", "key": "open:waitrose.com", "trusted": True})
-    assert [e["trusted"] for e in phone.inbox()[0]["items"]] == [False, True]
-    assert trust.trusted(acct) == {"open:waitrose.com"}
-    await phone.send({"t": "security_trust", "key": "open:never.example", "trusted": True})
-    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}  # only a card that came up
-    await phone.send({"t": "security_trust", "key": "open:waitrose.com", "trusted": "yes"})
-    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}
+    await phone.send({"t": "security_set", "dest": "site:waitrose.com", "level": "read"})
+    assert [e["name"] for e in phone.inbox()[0]["items"]] == ["waitrose.com", "Natalia"]  # trusted on top
+    await phone.send({"t": "security_set", "dest": "site:never.example", "level": "read"})
+    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}  # only where a card went
+    await phone.send({"t": "security_set", "dest": "chat:whatsapp.com:Natalia", "level": "write"})
+    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}  # a person has no "write"
     await phone.send({"t": "browser_clear"})
     phone.inbox()
-    assert trust.trusted(acct) == {"open:waitrose.com"}  # the browser's data isn't Security's
+    assert trust.level(acct, "site:waitrose.com") == "read"  # the browser's data isn't Security's
 
     keep, drop = memory.add_fact(acct, "Prefers window seats"), memory.add_fact(acct, "Lives in Leeds")
     await phone.send({"t": "memory_forget", "id": drop["id"]})

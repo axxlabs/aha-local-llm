@@ -104,8 +104,22 @@ def test_trusted_sites_become_trusted_cards_in_security(tmp_path):
     acct = Accounts(v).create("Ana")
     v.write_json(acct.dir / "trusted.json", {"sites": ["waitrose.com"]})
     (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 15}))
-    assert upgrade(v) == ["trusted_sites_to_security"]
+    v.write_json(
+        acct.dir / "security.json",
+        {
+            "keys": {
+                "message:whatsapp.com:Natalia": {"n": 3, "last": 5, "trusted": True},
+                "email:a@x.com,b@x.com": {"n": 2},
+            }
+        },
+    )
+    assert upgrade(v) == ["trusted_sites_to_security", "security_by_destination"]
     assert not (acct.dir / "trusted.json").exists()
-    assert trust.trusted(acct) == {"open:waitrose.com", "type:waitrose.com"}
-    assert {(e["kind"], e["to"]) for e in trust.listing(acct)} == {("browse", "waitrose.com"), ("type", "waitrose.com")}
+    got = {e["dest"]: (e["level"], e["count"]) for e in trust.listing(acct)}
+    assert got == {
+        "site:waitrose.com": ("write", 0),  # trusted to open and type: write
+        "chat:whatsapp.com:Natalia": ("message", 3),
+        "email:a@x.com": ("ask", 2),
+        "email:b@x.com": ("ask", 2),
+    }
     assert upgrade(v) == []

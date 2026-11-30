@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-"""Security (SPEC §5.7): every kind of card and where it goes ("message: Natalia", "browse: waitrose.com"),
-counted each time one comes up, shown or skipped; the person ticks one as trusted and it stops asking.
+"""Security (SPEC §5.7): where sha's cards go (a site, a person, Google search, Drive…), how often each asked, and
+the trust the person chose for it from a list: a site "always ask", "read" (open it) or "write" (open it and type
+on it); a person "always ask" or "message" (chats and emails to them); anything else "always ask" or "allow".
 
-A card's key is guard.allow_key: the kind of action and its destination (a site, a chat, the people an email
-goes to). Trust is set only by the person, from the app's Security pane (e2e/channel.py): no tool, argument or
-message from the model reaches `set_trusted`. Kept encrypted in the account's own folder.
+An action may go to several places (an email to two people, an invite to guests): it skips its card only when
+every one is trusted enough. Trust is set only by the person, from the app's Security pane (e2e/channel.py): no
+tool, argument or message from the model reaches `set_level`. Kept encrypted in the account's own folder.
 """
 
 from __future__ import annotations
@@ -13,80 +14,145 @@ from __future__ import annotations
 import time
 
 from ..accounts import Account
+from ..policy.chats import user_driven
+from ..policy.gate import Action
 
 FILE = "security.json"
-MAX_KEYS = 500
-MAX_KEY = 600
+MAX_DESTS = 500
+MAX_DEST = 400
+ASK = "ask"
 
-# A key's kind, as the person reads it
-KINDS = {"open": "browse", "type": "type", "message": "message", "search": "search"}
+# The trust a destination can have, lowest first: each covers the ones before it.
+LEVELS = {"site": (ASK, "read", "write"), "chat": (ASK, "message"), "email": (ASK, "message")}
+OTHER = (ASK, "allow")
+
+# Actions that aren't to a site or a person, as the person reads them
+NAMES = {
+    "search": "Google search",
+    "calendar": "Calendar: add and change events",
+    "calendar_change": "Calendar: add and change events",
+    "calendar_delete": "Calendar: delete events",
+    "drive_create": "Drive: new files and folders",
+    "drive_edit": "Drive: change what's in a file",
+    "drive_change": "Drive: rename and move",
+    "drive_trash": "Drive: move to the trash",
+    "memory": "Memory: save facts about you",
+    "forget": "Memory: forget facts",
+}
+SAME = {"calendar_change": "calendar"}  # one destination for both
+
+
+def levels_of(dest: str) -> tuple[str, ...]:
+    return LEVELS.get(dest.split(":", 1)[0], OTHER)
+
+
+def dests(action: Action) -> list[tuple[str, str]]:
+    """Where an action goes, each with the trust it needs: [("site:waitrose.com", "write")]. [] when it can't be
+    trusted at all (typing on a chat site, a message whose chat the page didn't name)."""
+    if action.kind == "send" and action.site:  # a message typed on a site
+        return [(f"chat:{action.site}:{action.chat}", "message")] if action.chat else []
+    if user_driven(action.kind, action.site):
+        return []
+    if action.kind == "open" and action.site:
+        return [(f"site:{action.site}", "read")]
+    if action.kind in ("type", "other") and action.site:
+        return [(f"site:{action.site}", "write")]
+    if action.kind == "search":
+        return [("search", "allow")]
+    if action.kind != "send" or action.what == "task":
+        return []
+    people = [(f"email:{a.lower()}", "message") for a in action.to or ()]
+    if action.what in ("email", "draft"):
+        return people
+    if action.what.startswith("email_"):  # archive, star, spam…: one each
+        return [(action.what, "allow")]
+    return [(SAME.get(action.what, action.what), "allow"), *people]  # an invite also writes to its guests
 
 
 def _load(account: Account) -> dict:
     path = account.dir / FILE
     data = account.vault.read_json(path, None) if path.exists() else None
-    keys = data.get("keys") if isinstance(data, dict) else None
-    return {k: v for k, v in (keys or {}).items() if isinstance(k, str) and isinstance(v, dict)}
+    found = data.get("dests") if isinstance(data, dict) else None
+    return {k: v for k, v in (found or {}).items() if isinstance(k, str) and isinstance(v, dict)}
 
 
-def _save(account: Account, keys: dict) -> None:
-    account.vault.write_json(account.dir / FILE, {"keys": keys})
+def _save(account: Account, found: dict) -> None:
+    account.vault.write_json(account.dir / FILE, {"dests": found})
 
 
-def trusted(account: Account) -> set[str]:
-    return {k for k, v in _load(account).items() if v.get("trusted")}
+def level(account: Account, dest: str) -> str:
+    return str(_load(account).get(dest, {}).get("level", ASK))
 
 
-def seen(account: Account, key: str) -> None:
-    """A card for `key` came up (shown, or skipped because it's trusted): counted."""
-    if not key or len(key) > MAX_KEY:
-        return
-    keys = _load(account)
-    entry = keys.get(key, {})
-    if not entry and len(keys) >= MAX_KEYS:  # full: the least used, untrusted, makes room
-        spare = [k for k, v in keys.items() if not v.get("trusted")]
-        if not spare:
-            return
-        del keys[min(spare, key=lambda k: (keys[k].get("n", 0), keys[k].get("last", 0)))]
-    keys[key] = {**entry, "n": int(entry.get("n", 0)) + 1, "last": int(time.time())}
-    _save(account, keys)
+def covers(have: str, need: str, dest: str) -> bool:
+    order = levels_of(dest)
+    return have != ASK and have in order and need in order and order.index(have) >= order.index(need)
 
 
-def set_trusted(account: Account, key: str, on: bool) -> bool:
-    """The person's tick. False for a key no card ever had."""
-    keys = _load(account)
-    if key not in keys:
+def trusted(account: Account, places: list[tuple[str, str]]) -> bool:
+    """Every place trusted enough for what the action needs there."""
+    found = _load(account)
+    return bool(places) and all(covers(str(found.get(d, {}).get("level", ASK)), need, d) for d, need in places)
+
+
+def seen(account: Account, places: list[tuple[str, str]]) -> None:
+    """A card for these places came up (shown, or skipped because it's trusted): each counted once."""
+    found, now = _load(account), int(time.time())
+    for dest, _ in dict.fromkeys(places):
+        if len(dest) > MAX_DEST:
+            continue
+        entry = found.get(dest, {})
+        if not entry and len(found) >= MAX_DESTS:  # full: the least asked, untrusted, makes room
+            spare = [k for k, v in found.items() if v.get("level", ASK) == ASK]
+            if not spare:
+                continue
+            del found[min(spare, key=lambda k: (found[k].get("n", 0), found[k].get("last", 0)))]
+        found[dest] = {**entry, "n": int(entry.get("n", 0)) + 1, "last": now}
+    _save(account, found)
+
+
+def set_level(account: Account, dest: str, new: str) -> bool:
+    """The person's choice. False for a place no card ever went to, or a level it doesn't have."""
+    found = _load(account)
+    if dest not in found or new not in levels_of(dest):
         return False
-    keys[key] = {**keys[key], "trusted": on}
-    _save(account, keys)
+    found[dest] = {**found[dest], "level": new}
+    _save(account, found)
     return True
 
 
-def label(key: str) -> tuple[str, str]:
-    """(kind, destination) for the person: ("message", "Natalia · whatsapp.com"), ("browse", "waitrose.com"),
-    ("email", "sam@example.com"), ("memory", "")."""
-    kind, _, rest = key.partition(":")
-    if kind == "message":
+def label(dest: str) -> tuple[str, str]:
+    """(name, how) for the person: ("waitrose.com", "site"), ("Natalia", "whatsapp.com"), ("sam@example.com",
+    "email"), ("Google search", "")."""
+    kind, _, rest = dest.partition(":")
+    if kind == "site":
+        return rest, "site"
+    if kind == "chat":
         site, _, chat = rest.partition(":")
-        return "message", f"{chat} · {site}" if chat else site
-    if kind == "search":
-        return "search", "Google"
-    return KINDS.get(kind, kind.replace("_", " ")), rest.replace(",", ", ")
+        return chat, site
+    if kind == "email":
+        return rest, "email"
+    if kind.startswith("email_"):
+        return "Email: " + kind.removeprefix("email_").replace("_", " "), ""
+    return NAMES.get(kind, kind.replace("_", " ")), ""
 
 
 def listing(account: Account) -> list[dict]:
-    """The Security pane: the most used first."""
+    """The Security pane: the most trusted first, then the most asked."""
     out = []
-    for key, v in _load(account).items():
-        kind, to = label(key)
+    for dest, v in _load(account).items():
+        name, how = label(dest)
         out.append(
             {
-                "key": key,
-                "kind": kind,
-                "to": to,
+                "dest": dest,
+                "name": name,
+                "how": how,
                 "count": int(v.get("n", 0)),
                 "last": int(v.get("last", 0)),
-                "trusted": bool(v.get("trusted")),
+                "level": str(v.get("level", ASK)),
+                "levels": list(levels_of(dest)),
             }
         )
-    return sorted(out, key=lambda e: (-e["count"], -e["last"], e["key"]))
+    # The most trusted first (2026-11-30, the person's call), then the most asked
+    rank = {e["dest"]: e["levels"].index(e["level"]) if e["level"] in e["levels"] else 0 for e in out}
+    return sorted(out, key=lambda e: (-rank[e["dest"]], -e["count"], -e["last"], e["dest"]))

@@ -274,11 +274,10 @@ async def test_trusted_cards_run_without_asking_and_are_still_counted(setup, llm
 
     agent, _, fake = setup
     fe, hb = person(accounts), accounts.create("Hb")
-    for key in ("open:shop.example", "type:shop.example"):
-        assert not trust.set_trusted(fe, key, True)  # no card came up for it yet
-        trust.seen(fe, key)
-        assert trust.set_trusted(fe, key, True)
-    assert trust.trusted(hb) == set()
+    assert not trust.set_level(fe, "site:shop.example", "write")  # no card went there yet
+    trust.seen(fe, [("site:shop.example", "write")])
+    assert trust.set_level(fe, "site:shop.example", "write")  # write: open it and type on it
+    assert trust.level(hb, "site:shop.example") == "ask"
     llm.call("browser_navigate", url="https://www.shop.example/")
     llm.call("browser_type", element="Email", target="e1", text="fe@example.com")
     llm.answer("Typed.")
@@ -289,10 +288,10 @@ async def test_trusted_cards_run_without_asking_and_are_still_counted(setup, llm
     assert tool_results(llm)[1].startswith("Typed: “fe@example.com”.")  # as with a card: nothing about trust
     assert "trust" not in tool_results(llm)[1].lower()
     audit = b"\n".join(fe.vault.records(fe.dir / "audit.jsonl")).decode()
-    assert '"trusted": "type:shop.example"' in audit and "fe@example.com" not in audit
-    counts = {e["key"]: e["count"] for e in trust.listing(fe)}
-    assert counts["type:shop.example"] == 2  # trusted, still counted
-    assert trust.label("type:shop.example") == ("type", "shop.example")
+    assert '"trusted": "site:shop.example"' in audit and "fe@example.com" not in audit
+    [row] = trust.listing(fe)
+    assert row["count"] >= 2 and row["levels"] == ["ask", "read", "write"]  # trusted, still counted
+    assert trust.label("site:shop.example") == ("shop.example", "site")
 
     chat.read = len(chat.sent)
     llm.call("browser_navigate", url="https://www.shop.example/")  # another person: their own list, so a card
@@ -456,9 +455,8 @@ async def test_a_message_box_on_any_site_is_a_signed_card(setup, llm, chat, acco
 
     agent, _, fake = setup
     fe = person(accounts)
-    for key in ("open:linkedin.com", "type:linkedin.com"):  # trusted in Security: no card to open it or search
-        trust.seen(fe, key)
-        trust.set_trusted(fe, key, True)
+    trust.seen(fe, [("site:linkedin.com", "write")])  # write in Security: no card to open it or search
+    trust.set_level(fe, "site:linkedin.com", "write")
     llm.call("browser_navigate", url="https://www.linkedin.com/messaging/")
     llm.call("browser_type", element="Search", target="e1", text="Sam")
     llm.call("browser_type", element="message", target="e2", text="Thanks, see you then")

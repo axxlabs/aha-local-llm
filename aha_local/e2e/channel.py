@@ -600,15 +600,12 @@ class Channel:
         await r.reply({"t": "browser", "sites": await browser.listing(r.account) if browser is not None else []})
 
     async def _security(self, r: Request) -> None:
-        """Security (SPEC §5.7): every kind of card and where it went, the most used first, each with Trusted. The
-        person's own tick, so no card."""
-        if r.msg.get("t") == "security_trust":
-            key, on = r.msg.get("key"), r.msg.get("trusted")
-            if (
-                not isinstance(key, str)
-                or not isinstance(on, bool)
-                or not actions.set_trust(r.account, key, on, via="security")
-            ):
+        """Security (SPEC §5.7): where sha's cards went, the most asked first, each with its trust. The person's
+        own choice, so no card."""
+        if r.msg.get("t") == "security_set":
+            dest, level = r.msg.get("dest"), r.msg.get("level")
+            ok = isinstance(dest, str) and isinstance(level, str)
+            if not ok or not actions.set_trust(r.account, dest, level, via="security"):
                 await r.reply({"t": "error", "code": "bad_value"})
         await r.reply({"t": "security", "items": trust.listing(r.account)})
 
@@ -813,7 +810,7 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "browser_forget": Channel._browser,
     "browser_clear": Channel._browser,
     "security_request": Channel._security,
-    "security_trust": Channel._security,
+    "security_set": Channel._security,
     "connections_request": Channel._connections,
     "email_disconnect": Channel._connections,
     "devices_request": Channel._devices,

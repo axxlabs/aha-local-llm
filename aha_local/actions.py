@@ -48,11 +48,11 @@ def forget_memory(account: Account, memory_id: str, via: str) -> bool:
     return True
 
 
-def set_trust(account: Account, key: str, on: bool, via: str) -> bool:
-    """Security's tick (SPEC §5.7): a kind of card, to one place or person, stops asking (or asks again)."""
-    if not trust.set_trusted(account, key, on):
+def set_trust(account: Account, dest: str, level: str, via: str) -> bool:
+    """Security's choice (SPEC §5.7): how far sha may go there without asking."""
+    if not trust.set_level(account, dest, level):
         return False
-    account.audit({"trusted" if on else "untrusted": key, "via": via})
+    account.audit({"trust": dest, "level": level, "via": via})
     return True
 
 

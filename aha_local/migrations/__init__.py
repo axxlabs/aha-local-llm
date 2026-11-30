@@ -28,6 +28,7 @@ from . import (
     m0014_topics_seen,
     m0015_saved_logins_deleted,
     m0016_trusted_sites_to_security,
+    m0017_security_by_destination,
 )
 
 if TYPE_CHECKING:
@@ -61,6 +62,7 @@ MIGRATIONS: tuple[Migration, ...] = tuple(
         m0014_topics_seen,
         m0015_saved_logins_deleted,
         m0016_trusted_sites_to_security,
+        m0017_security_by_destination,
     )
 )
 LATEST = MIGRATIONS[-1].number if MIGRATIONS else BASELINE

@@ -93,9 +93,9 @@
       "seq"
     ],
     "security_request": [],
-    "security_trust": [
-      "key",
-      "trusted"
+    "security_set": [
+      "dest",
+      "level"
     ]
   },
   "computer": {

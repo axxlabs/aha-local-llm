@@ -18,12 +18,13 @@ def test_settings_and_chat_forget_the_same_way_and_both_are_audited(accounts):
     assert actions.forget_memory(fe, fact["id"], "settings") and actions.memories(fe) == []
     from aha_local.tools import trust
 
-    trust.seen(fe, "open:waitrose.com")
-    assert actions.set_trust(fe, "open:waitrose.com", True, "security")
-    assert not actions.set_trust(fe, "open:never-seen.example", True, "security")  # only a card that came up
+    trust.seen(fe, [("site:waitrose.com", "read")])
+    assert actions.set_trust(fe, "site:waitrose.com", "write", "security")
+    assert not actions.set_trust(fe, "site:never-seen.example", "write", "security")  # only where a card went
+    assert not actions.set_trust(fe, "site:waitrose.com", "message", "security")  # not a site's level
     lines = [{k: v for k, v in e.items() if k != "ts"} for e in audited(fe)]
     assert {"memory_forgotten": fact["id"], "via": "settings"} in lines
-    assert {"trusted": "open:waitrose.com", "via": "security"} in lines
+    assert {"trust": "site:waitrose.com", "level": "write", "via": "security"} in lines
 
 
 def test_a_topic_entry_is_forgotten_like_a_fact(accounts):
@@ -47,9 +48,9 @@ async def test_forgetting_a_site_forgets_its_whole_record(accounts):
     from aha_local.tools import trust
 
     fe = accounts.create("Test Person")
-    trust.seen(fe, "open:waitrose.com")
-    trust.set_trusted(fe, "open:waitrose.com", True)
+    trust.seen(fe, [("site:waitrose.com", "read")])
+    trust.set_level(fe, "site:waitrose.com", "read")
     browser = actions.Browser(SimpleNamespace(browser=None))
     await browser.forget_site(fe, "www.waitrose.com", "settings")
-    assert trust.trusted(fe) == {"open:waitrose.com"}
+    assert trust.level(fe, "site:waitrose.com") == "read"
     assert await browser.listing(fe) == []
