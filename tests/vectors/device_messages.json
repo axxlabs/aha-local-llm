@@ -104,6 +104,9 @@
     "search": [
       "q",
       "id"
+    ],
+    "topic_halt": [
+      "topic"
     ]
   },
   "computer": {

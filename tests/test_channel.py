@@ -37,7 +37,7 @@ class FakeAgent:
         return self.working
 
     def runs_in(self, account, topic):
-        return False
+        return topic == getattr(self, "running_topic", 0)
 
     def waits(self, account):
         return []
@@ -682,3 +682,16 @@ async def test_seen_only_moves_on_and_every_device_gets_it(tmp_path):
     await phone.send({"t": "seen", "topic": 404, "seq": 1})  # no such topic: nothing
     assert phone.inbox() == []
     assert topics.for_app(topics.get(acct, n))["seen"] == acct.seq
+
+
+async def test_a_strips_stop_stops_only_its_own_topics_run(tmp_path):
+    """2026-11-30: the strip's Stop stops this topic's run now, never another topic's; Delete ends the schedule."""
+    rig = Rig(tmp_path)
+    _, phone = await rig.pair()
+    await phone.send({"t": "hello", "name": "P"})
+    phone.inbox()
+    rig.agent.running_topic = 5
+    await phone.send({"t": "topic_halt", "topic": 73})  # topic 5 runs, not 73: nothing stops
+    assert rig.agent.stopped == 0
+    await phone.send({"t": "topic_halt", "topic": 5})
+    assert rig.agent.stopped == 1 and rig.agent.stopped_in == 5

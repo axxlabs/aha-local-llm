@@ -572,6 +572,10 @@ class Channel:
             return
         if t == "topic_stop" and actions.stop_topic(r.account, n, via="topic"):
             return
+        if t == "topic_halt":  # the strip's Stop: this topic's run only, never another's (2026-11-30)
+            if self.agent is not None and self.agent.runs_in(r.account, n):
+                await self.agent.stop(r.account, topic=n)
+            return
         if t == "topic_delete":
             # A run in that topic stops first; then it goes, and every device drops it (a `topic` item "deleted").
             if self.agent is not None and self.agent.runs_in(r.account, n):
@@ -822,6 +826,7 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "stats_watch": Channel._stats_watch,
     "topic_idle": Channel._topic,
     "topic_stop": Channel._topic,
+    "topic_halt": Channel._topic,
     "topic_run": Channel._topic,
     "topic_edit": Channel._topic,
     "topic_delete": Channel._topic,
