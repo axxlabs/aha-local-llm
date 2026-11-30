@@ -280,10 +280,13 @@ IDLE_POLL = 15  # seconds between looks at the agent while waiting to install
 
 
 def idle_now(quiet_seconds: int) -> bool:
-    """Nobody's task is running, no card waits for anyone, and nothing happened for `quiet_seconds`."""
+    """Nobody's task is running, no topic is checking on its own, no card waits for anyone, and nothing happened
+    for `quiet_seconds`. (2026-11-30: a restart cut a topic's check off two seconds before it reported: checks run
+    exactly when the household is idle, so idle alone isn't enough.)"""
     st = admin({"cmd": "status"})
     # An agent from before these fields: only whether a task runs is known.
-    return not st["running"] and not st.get("cards", 0) and st.get("idle", quiet_seconds) >= quiet_seconds
+    busy = st["running"] or st.get("checks", 0) or st.get("cards", 0)
+    return not busy and st.get("idle", quiet_seconds) >= quiet_seconds
 
 
 def cmd_install(a) -> None:
