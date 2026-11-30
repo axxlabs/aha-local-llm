@@ -93,3 +93,19 @@ def test_saved_logins_are_deleted(tmp_path):
     assert upgrade(v) == ["saved_logins_deleted"]
     assert not (acct.dir / "logins.json").exists()
     assert upgrade(v) == []  # nothing left to do
+
+
+def test_trusted_sites_become_trusted_cards_in_security(tmp_path):
+    """m0016: a trusted site was trusted to open and to type on; Security keeps both, ticked (SPEC §5.7)."""
+    from aha_local.accounts import Accounts
+    from aha_local.tools import trust
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    v.write_json(acct.dir / "trusted.json", {"sites": ["waitrose.com"]})
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 15}))
+    assert upgrade(v) == ["trusted_sites_to_security"]
+    assert not (acct.dir / "trusted.json").exists()
+    assert trust.trusted(acct) == {"open:waitrose.com", "type:waitrose.com"}
+    assert {(e["kind"], e["to"]) for e in trust.listing(acct)} == {("browse", "waitrose.com"), ("type", "waitrose.com")}
+    assert upgrade(v) == []

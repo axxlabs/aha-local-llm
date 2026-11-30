@@ -49,10 +49,6 @@
       "site"
     ],
     "browser_clear": [],
-    "browser_trust": [
-      "site",
-      "trusted"
-    ],
     "connections_request": [],
     "email_disconnect": [
       "email?"
@@ -95,6 +91,11 @@
     "seen": [
       "topic",
       "seq"
+    ],
+    "security_request": [],
+    "security_trust": [
+      "key",
+      "trusted"
     ]
   },
   "computer": {
@@ -228,6 +229,9 @@
     "seen": [
       "topic",
       "seq"
+    ],
+    "security": [
+      "items"
     ]
   },
   "pairing": {

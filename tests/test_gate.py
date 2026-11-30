@@ -15,7 +15,7 @@ def test_every_card_says_why_in_code():
     cases = [
         (Action("send", "linkedin.com"), plain, "message"),
         (Action("send", what="email"), plain, "send"),
-        (Action("type", "whatsapp.com"), Facts(trusted={"whatsapp.com"}), "chat"),
+        (Action("type", "whatsapp.com"), plain, "chat"),
         (Action("type", "waitrose.com"), plain, "type"),
         (Action("search", "google.com", "https://www.google.com/search?q=x"), plain, "search"),
         (Action("open", "x.com", "https://x.com/"), plain, "open"),
@@ -27,7 +27,7 @@ def test_every_card_says_why_in_code():
         assert (verdict.outcome, verdict.why) == ("card", why), action
         assert "{site}" not in explain(why, action.site)
     assert set(WHY) == {why for _, _, why in cases}
-    assert "waitrose.com isn't one of your trusted sites" in explain("type", "waitrose.com")
+    assert "types into waitrose.com" in explain("type", "waitrose.com") and "in Security" in explain("open")
     assert explain("trusted") == ""  # a run: no card, no reason
     for kind in (
         "email",
@@ -70,11 +70,10 @@ def test_what_counts_as_a_made_up_address():
     assert addresses.home(guessed) == "https://www.sevenrooms.com/"
 
 
-def test_a_search_is_its_own_rule_not_a_trusted_sites():
-    """Trusting google.com is for typing there; a search still shows its words first."""
+def test_a_search_is_its_own_card_not_typing_on_google():
+    """Trusting typing on google.com doesn't trust searches: each is its own card in Security."""
     from aha_local.policy.gate import Action, Facts, decide
+    from aha_local.tools import guard
 
-    trusting = Facts(trusted={"google.com"})
-    assert decide(Action("search", "google.com", "https://www.google.com/search?q=x"), trusting).outcome == "card"
-    assert decide(Action("search"), trusting).outcome == "card"
-    assert decide(Action("type", "google.com"), trusting).outcome == "run"
+    assert decide(Action("search"), Facts()).outcome == "card"
+    assert guard.allow_key(Action("search")) == "search" != guard.allow_key(Action("type", "google.com"))

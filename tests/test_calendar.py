@@ -193,8 +193,8 @@ async def test_a_connection_from_before_the_calendar_says_to_connect_again(monke
 
 
 def test_calendar_changes_are_sends():
-    """SPEC §5.2 rule 2: always a card, trusted sites or not."""
-    assert decide(Action("send"), Facts(trusted={"google.com"})).outcome == "card"
+    """SPEC §5.2 rule 2: a card, unless trusted in Security."""
+    assert decide(Action("send"), Facts()).outcome == "card"
     assert "https://www.googleapis.com/auth/calendar.events" in gapi.SCOPES
 
 

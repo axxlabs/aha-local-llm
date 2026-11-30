@@ -8,7 +8,7 @@ import mcp.types as mt
 
 from aha_local import messages
 from aha_local.approvals import Decision
-from aha_local.tools import trusted, whatsapp
+from aha_local.tools import whatsapp
 from aha_local.tools.registry import TaskState, ToolContext
 
 from .conftest import person
@@ -156,9 +156,8 @@ async def test_header_and_box_that_disagree_name_no_chat(accounts, config):
 
 
 async def test_sending_is_always_a_card_signed_for_the_chat_the_page_named(accounts, config):
-    """SPEC §5.2 rule 2 "Chats are user-driven": a card even on a trusted site; nothing typed when declined."""
+    """SPEC §5.2 rule 2 "Chats are user-driven": a card; nothing typed when declined."""
     fe = person(accounts)
-    trusted.set_trusted(fe, "whatsapp.com", True)
     wa = FakeWhatsApp()
     declined = FakeApprovals()
     got = await whatsapp.whatsapp_send(

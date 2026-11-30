@@ -33,7 +33,7 @@ from ..accounts import TASK, Account, Accounts, Device
 from ..certs import needs_renewal
 from ..items import Image
 from ..protocol import E2E, Cert, CertIssued, CertRequest, DeviceStatus, Pair, Push, Report, ReportResult, Revoke, b64
-from ..tools import background, google
+from ..tools import background, google, trust
 from . import crypto, webpush
 
 log = logging.getLogger("aha.channel")
@@ -590,17 +590,27 @@ class Channel:
         await r.reply({"t": "error", "code": "bad_value"})
 
     async def _browser(self, r: Request) -> None:
-        """Settings → Your browser (SPEC §3.4, §5.7, §7.4): what it remembers, and trust."""
+        """Settings → Your browser (SPEC §3.4, §7.4): what it remembers."""
         t, site = r.msg.get("t"), clean_text(r.msg.get("site"), 255) or ""
         browser = self.agent.browser_actions if self.agent is not None else None
-        if t == "browser_trust" and isinstance(r.msg.get("trusted"), bool):
-            if not actions.set_trust(r.account, site, r.msg["trusted"], via="settings"):
-                await r.reply({"t": "error", "code": "bad_site"})
-        elif t == "browser_forget" and site and browser is not None:
+        if t == "browser_forget" and site and browser is not None:
             await browser.forget_site(r.account, site, via="settings")
         elif t == "browser_clear" and browser is not None:
             await browser.clear(r.account, via="settings")
         await r.reply({"t": "browser", "sites": await browser.listing(r.account) if browser is not None else []})
+
+    async def _security(self, r: Request) -> None:
+        """Security (SPEC §5.7): every kind of card and where it went, the most used first, each with Trusted. The
+        person's own tick, so no card."""
+        if r.msg.get("t") == "security_trust":
+            key, on = r.msg.get("key"), r.msg.get("trusted")
+            if (
+                not isinstance(key, str)
+                or not isinstance(on, bool)
+                or not actions.set_trust(r.account, key, on, via="security")
+            ):
+                await r.reply({"t": "error", "code": "bad_value"})
+        await r.reply({"t": "security", "items": trust.listing(r.account)})
 
     async def _seen(self, r: Request) -> None:
         """The person saw a topic up to an item on this device (SPEC §4.1 "Seen"): kept with the topic, and every
@@ -802,7 +812,8 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "browser_request": Channel._browser,
     "browser_forget": Channel._browser,
     "browser_clear": Channel._browser,
-    "browser_trust": Channel._browser,
+    "security_request": Channel._security,
+    "security_trust": Channel._security,
     "connections_request": Channel._connections,
     "email_disconnect": Channel._connections,
     "devices_request": Channel._devices,

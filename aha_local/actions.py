@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Axxlabs Limited
 """The person's own actions on what sha keeps for them (SPEC §3.4, §3.8, §5.4, §5.7, §5.8).
 
-Forgetting a memory or a site, trusting a site, clearing the browser, disconnecting an account,
+Forgetting a memory or a site, trusting a kind of card, clearing the browser, disconnecting an account,
 stopping or changing a topic's schedule: each is one function here, whether the person did it in Settings or with a chat
 command, so both do the same thing and write the same audit line (`via`: "settings" or "chat"). These are the
 person's own actions, never the model's: no card, and no tool reaches them.
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from . import context
 from . import topics as topic_list
 from .accounts import Account
-from .tools import background, google, signins, trusted
+from .tools import background, google, signins, trust
 
 if TYPE_CHECKING:
     from .agent import Agent
@@ -48,10 +48,11 @@ def forget_memory(account: Account, memory_id: str, via: str) -> bool:
     return True
 
 
-def set_trust(account: Account, site: str, on: bool, via: str) -> bool:
-    if not trusted.set_trusted(account, site, on):
+def set_trust(account: Account, key: str, on: bool, via: str) -> bool:
+    """Security's tick (SPEC §5.7): a kind of card, to one place or person, stops asking (or asks again)."""
+    if not trust.set_trusted(account, key, on):
         return False
-    account.audit({"trusted_site" if on else "untrusted_site": trusted.valid(site), "via": via})
+    account.audit({"trusted" if on else "untrusted": key, "via": via})
     return True
 
 
@@ -121,27 +122,23 @@ class Browser:
             return await signins.sites(account, None)
 
     async def listing(self, account: Account) -> list[dict]:
-        """Settings → Your browser: the sites it remembers and the trusted ones (SPEC §5.7)."""
-        known, trust = set(await self.sites(account)), set(trusted.sites(account))
-        return [{"site": s, "trusted": s in trust} for s in sorted(known | trust)]
+        """Settings → Your browser: the sites it remembers."""
+        return [{"site": s} for s in sorted(set(await self.sites(account)))]
 
     async def forget_site(self, account: Account, site: str, via: str) -> bool:
-        """Forget everything about one site (SPEC §3.4): the browser's cookies and storage, and its trust (§5.7).
-        One Forget, one site's whole record."""
+        """Forget everything about one site (SPEC §3.4): the browser's cookies and storage. Trust is Security's."""
         name = signins.site_name(site) or site
         found = await signins.forget(account, self._session(account), site)
-        found = (name in trusted.sites(account) and trusted.set_trusted(account, name, False)) or found
         if found:
             account.audit({"site_forgotten": name, "via": via})
         return found
 
     async def clear(self, account: Account, via: str) -> None:
         """Clear browser: stop the running task, then the person's browser, and delete their whole profile: every
-        site forgotten, its trust too."""
+        site forgotten."""
         await self.agent.stop(account, quiet=True)
         if self.agent.browser is not None:
             await self.agent.browser.forget(account.id)
         signins.clear(account)
-        trusted.clear(account)
         account.audit({"browser_cleared": True, "via": via})
         log.info("browser cleared for an account: its profile deleted")

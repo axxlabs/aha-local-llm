@@ -320,14 +320,11 @@ async def test_settings_show_and_forget_what_the_browser_remembers(tmp_path):
     assert phone.inbox() == [
         {
             "t": "browser",
-            "sites": [
-                {"site": "news.example", "trusted": False},
-                {"site": "waitrose.com", "trusted": False},
-            ],
+            "sites": [{"site": "news.example"}, {"site": "waitrose.com"}],
         }
     ]
     await phone.send({"t": "browser_forget", "site": "waitrose.com"})
-    left = [{"site": "news.example", "trusted": False}]
+    left = [{"site": "news.example"}]
     assert phone.inbox()[0]["sites"] == left
     await phone.send({"t": "browser_forget", "site": 5})  # malformed: nothing forgotten
     assert phone.inbox()[0]["sites"] == left
@@ -380,25 +377,33 @@ async def test_settings_choose_the_households_model(tmp_path):
     assert out[0]["current"] == "qwen3.6-35b" and out[1] == {"t": "error", "code": "bad_model"}
 
 
-async def test_settings_trust_sites_and_forget_memories(tmp_path):
-    """SPEC §5.7 and §5.4: set only by the person, from Settings."""
-    from aha_local.tools import memory, trusted
+async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memories(tmp_path):
+    """SPEC §5.7 and §5.4: set only by the person, from Security and Settings."""
+    from aha_local.tools import memory, trust
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
     await phone.send({"t": "hello", "name": "P"})
     phone.inbox()
     acct = rig.accounts.find("Ana")
-    await phone.send({"t": "browser_trust", "site": "www.waitrose.com", "trusted": True})
-    assert phone.inbox() == [{"t": "browser", "sites": [{"site": "waitrose.com", "trusted": True}]}]
-    await phone.send({"t": "browser_trust", "site": "192.168.1.1", "trusted": True})
-    assert phone.inbox()[0] == {"t": "error", "code": "bad_site"}
-    await phone.send({"t": "browser_trust", "site": "waitrose.com", "trusted": False})
-    assert phone.inbox() == [{"t": "browser", "sites": []}] and trusted.sites(acct) == []
-    await phone.send({"t": "browser_trust", "site": "waitrose.com", "trusted": True})
-    phone.inbox()
+    for key in ("open:waitrose.com", "message:whatsapp.com:Natalia", "message:whatsapp.com:Natalia"):
+        trust.seen(acct, key)
+    await phone.send({"t": "security_request"})
+    [listing] = phone.inbox()
+    assert [(e["kind"], e["to"], e["count"], e["trusted"]) for e in listing["items"]] == [
+        ("message", "Natalia · whatsapp.com", 2, False),  # the most used first
+        ("browse", "waitrose.com", 1, False),
+    ]
+    await phone.send({"t": "security_trust", "key": "open:waitrose.com", "trusted": True})
+    assert [e["trusted"] for e in phone.inbox()[0]["items"]] == [False, True]
+    assert trust.trusted(acct) == {"open:waitrose.com"}
+    await phone.send({"t": "security_trust", "key": "open:never.example", "trusted": True})
+    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}  # only a card that came up
+    await phone.send({"t": "security_trust", "key": "open:waitrose.com", "trusted": "yes"})
+    assert phone.inbox()[0] == {"t": "error", "code": "bad_value"}
     await phone.send({"t": "browser_clear"})
-    assert phone.inbox() == [{"t": "browser", "sites": []}] and trusted.sites(acct) == []  # every site forgotten
+    phone.inbox()
+    assert trust.trusted(acct) == {"open:waitrose.com"}  # the browser's data isn't Security's
 
     keep, drop = memory.add_fact(acct, "Prefers window seats"), memory.add_fact(acct, "Lives in Leeds")
     await phone.send({"t": "memory_forget", "id": drop["id"]})

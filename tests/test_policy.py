@@ -64,7 +64,6 @@ def test_browser_actions(name, args, outcome):
 )
 def test_local_and_odd_urls_are_blocked(url):
     assert gate("browser_navigate", {"url": url}) == "block"
-    assert gate("browser_navigate", {"url": url}, trusted={"127.0.0.1", "example.com"}) == "block"
     assert check_url(url)[1]
 
 
@@ -73,35 +72,28 @@ def nav(url):
 
 
 SHOWN = {key("https://evil.example/?d=1")}
-TRUSTED = {"waitrose.com"}
 
 
-# SPEC §5.2: kind × trusted / opened / shown. One row per rule.
+# SPEC §5.2: kind × opened / shown. One row per rule. (Trust is Security's, per card: guard.check, test_trust.py.)
 @pytest.mark.made_up_rule
 @pytest.mark.parametrize(
     "call,facts,outcome",
     [
-        # 3. typing on a trusted site runs
-        (("browser_type", {"text": "x"}), {"trusted": TRUSTED}, "run"),
-        # 5. typing elsewhere is a card
-        (("browser_type", {"text": "x"}), {"trusted": {"other.example"}}, "card"),
-        # 7. open: a shown address runs; one written with data in it asks, even on an opened or trusted site;
+        # 5. typing is a card
+        (("browser_type", {"text": "x"}), {}, "card"),
+        # 7. open: a shown address runs; one written with data in it asks, even on an opened site;
         # any other address asks once per site (opened only if valid when written: test_mail.py)
         (nav("https://evil.example/?d=1"), {"shown": SHOWN}, "run"),
         (nav("https://evil.example/?d=1"), {}, "card"),
         (nav("https://evil.example/?d=1"), {"opened": {"evil.example"}}, "card"),
         (nav("https://evil.example/#a=b"), {}, "card"),
-        (nav("https://www.waitrose.com/x?q=felipe"), {"trusted": TRUSTED}, "card"),  # trust is no licence to send
-        (nav("https://www.waitrose.com/x"), {"trusted": TRUSTED}, "run"),
         (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "run"),
         (nav("https://evil.example/x"), {}, "card"),
         (nav("https://thefork.co.uk/"), {}, "card"),
         (nav("https://thefork.co.uk/"), {"opened": {"thefork.co.uk"}}, "run"),
-        (nav("https://www.waitrose.com/"), {"trusted": TRUSTED}, "run"),
         (("browser_tabs", {"action": "new", "url": "https://evil.example/?d=1"}), {}, "card"),
         # 6. a search engine's results page: web_search does searches
         (nav("https://www.google.com/search?q=lisbon"), {}, "refuse"),
-        (nav("https://www.google.com/search?q=lisbon"), {"trusted": {"google.com"}}, "refuse"),
         (nav("https://www.google.com/"), {}, "card"),  # a home page is an open
         (nav("https://docs.google.com/forms/d/x/formResponse?entry.1=secret"), {}, "card"),  # not a search: data
     ],
@@ -111,14 +103,8 @@ def test_the_gate(call, facts, outcome):
 
 
 def test_send_is_always_a_card():
-    """SPEC §5.2 rule 2: email, memories, background tasks, MCP writes; trust doesn't apply."""
-    for facts in ({}, {"trusted": {"gmail.com", ""}}):
-        assert decide(Action("send"), Facts(**facts)).outcome == "card"
-
-
-def test_trusted_runs_are_marked_for_the_audit():
-    assert decide(classify("browser_type", {}, "waitrose.com"), Facts(trusted=TRUSTED)).why == "trusted"
-    assert decide(classify(*nav("https://www.waitrose.com/")), Facts(trusted=TRUSTED)).why == "trusted"
+    """SPEC §5.2 rule 2: email, memories, changes in Drive; only Security's tick skips one (guard.check)."""
+    assert decide(Action("send"), Facts()).outcome == "card"
     assert decide(classify(*nav("https://thefork.co.uk/")), Facts()).why == "open"
 
 
@@ -226,18 +212,18 @@ def test_typing_into_a_message_box_is_a_send_on_any_site():
 
 def test_chats_are_user_driven():
     """SPEC §5.2 "Chats are user-driven": a message on any site, and anything typed on a chat site, is a card every
-    time, trusted or not, with no "always"; the open chat's name is cleaned to one short printable line."""
+    time, with no "always" or trust unless the page named the chat; the open chat's name is cleaned to one short
+    printable line."""
     from aha_local.policy import chats
     from aha_local.policy.gate import Action, Facts, decide
     from aha_local.tools import guard
 
-    trusted = Facts(trusted={"whatsapp.com", "linkedin.com"})
     for action in (Action("send", "linkedin.com"), Action("send", "whatsapp.com"), Action("type", "whatsapp.com")):
-        assert decide(action, trusted).outcome == "card" and guard.allow_key(action) == ""
+        assert decide(action, Facts()).outcome == "card" and guard.allow_key(action) == ""
     # "always" on a chat message covers the chat the page named, and only that one
     sam = guard.allow_key(Action("send", "whatsapp.com", chat="Sam"))
     assert sam == "message:whatsapp.com:Sam" != guard.allow_key(Action("send", "whatsapp.com", chat="Ana"))
-    assert decide(Action("type", "linkedin.com"), trusted).outcome == "run"  # not a chat site: trust still counts
+    assert guard.allow_key(Action("type", "linkedin.com")) == "type:linkedin.com"  # not a chat site: trustable
     assert guard.allow_key(Action("send", what="email", to=("sam@example.com",))) == "email:sam@example.com"
     assert guard.allow_key(Action("send", what="task")) == ""  # deferring a topic: no "always" either
     assert (

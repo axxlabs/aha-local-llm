@@ -16,11 +16,14 @@ def test_settings_and_chat_forget_the_same_way_and_both_are_audited(accounts):
     fe = accounts.create("Test Person")
     fact = memory.add_fact(fe, "Prefers window seats")
     assert actions.forget_memory(fe, fact["id"], "settings") and actions.memories(fe) == []
-    assert actions.set_trust(fe, "www.waitrose.com", True, "settings")
-    assert not actions.set_trust(fe, "192.168.1.1", True, "settings")
+    from aha_local.tools import trust
+
+    trust.seen(fe, "open:waitrose.com")
+    assert actions.set_trust(fe, "open:waitrose.com", True, "security")
+    assert not actions.set_trust(fe, "open:never-seen.example", True, "security")  # only a card that came up
     lines = [{k: v for k, v in e.items() if k != "ts"} for e in audited(fe)]
     assert {"memory_forgotten": fact["id"], "via": "settings"} in lines
-    assert {"trusted_site": "waitrose.com", "via": "settings"} in lines
+    assert {"trusted": "open:waitrose.com", "via": "security"} in lines
 
 
 def test_a_topic_entry_is_forgotten_like_a_fact(accounts):
@@ -38,14 +41,15 @@ def test_a_topic_entry_is_forgotten_like_a_fact(accounts):
 
 
 async def test_forgetting_a_site_forgets_its_whole_record(accounts):
-    """SPEC §3.4: one Forget per site: its sign-in and trust together."""
+    """SPEC §3.4: one Forget per site: its sign-in. Trust is Security's, and stays."""
     from types import SimpleNamespace
 
-    from aha_local.tools import trusted
+    from aha_local.tools import trust
 
     fe = accounts.create("Test Person")
-    trusted.set_trusted(fe, "waitrose.com", True)
+    trust.seen(fe, "open:waitrose.com")
+    trust.set_trusted(fe, "open:waitrose.com", True)
     browser = actions.Browser(SimpleNamespace(browser=None))
-    assert await browser.forget_site(fe, "www.waitrose.com", "settings")
-    assert trusted.sites(fe) == []
+    await browser.forget_site(fe, "www.waitrose.com", "settings")
+    assert trust.trusted(fe) == {"open:waitrose.com"}
     assert await browser.listing(fe) == []

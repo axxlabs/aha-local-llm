@@ -268,15 +268,17 @@ def test_human_checks_are_spotted_from_the_page():
         assert not CHALLENGE.search(page), page
 
 
-async def test_on_a_trusted_site_typing_runs_without_a_card(setup, llm, chat, accounts):
-    """SPEC §5.7: the person's own choice, in Settings; the model isn't told."""
-    from aha_local.tools import trusted
+async def test_trusted_cards_run_without_asking_and_are_still_counted(setup, llm, chat, accounts):
+    """SPEC §5.7: the person's own tick, in Security, per kind of card and where it goes; the model isn't told."""
+    from aha_local.tools import trust
 
     agent, _, fake = setup
     fe, hb = person(accounts), accounts.create("Hb")
-    assert trusted.set_trusted(fe, "https://www.shop.example/basket", True)
-    assert trusted.sites(fe) == ["shop.example"] and trusted.sites(hb) == []
-    assert not trusted.set_trusted(fe, "localhost", True) and not trusted.set_trusted(fe, "nonsense", True)
+    for key in ("open:shop.example", "type:shop.example"):
+        assert not trust.set_trusted(fe, key, True)  # no card came up for it yet
+        trust.seen(fe, key)
+        assert trust.set_trusted(fe, key, True)
+    assert trust.trusted(hb) == set()
     llm.call("browser_navigate", url="https://www.shop.example/")
     llm.call("browser_type", element="Email", target="e1", text="fe@example.com")
     llm.answer("Typed.")
@@ -287,7 +289,10 @@ async def test_on_a_trusted_site_typing_runs_without_a_card(setup, llm, chat, ac
     assert tool_results(llm)[1].startswith("Typed: “fe@example.com”.")  # as with a card: nothing about trust
     assert "trust" not in tool_results(llm)[1].lower()
     audit = b"\n".join(fe.vault.records(fe.dir / "audit.jsonl")).decode()
-    assert '"trusted": "shop.example"' in audit and "fe@example.com" not in audit
+    assert '"trusted": "type:shop.example"' in audit and "fe@example.com" not in audit
+    counts = {e["key"]: e["count"] for e in trust.listing(fe)}
+    assert counts["type:shop.example"] == 2  # trusted, still counted
+    assert trust.label("type:shop.example") == ("type", "shop.example")
 
     chat.read = len(chat.sent)
     llm.call("browser_navigate", url="https://www.shop.example/")  # another person: their own list, so a card
@@ -368,19 +373,16 @@ async def test_a_new_windows_blank_page_reopens_the_last_page_in_code(setup, llm
 
 
 async def test_on_whatsapp_web_the_message_box_is_always_a_card_and_the_page_is_private(setup, llm, chat, accounts):
-    """SPEC §5.2: WhatsApp is user-driven (policy/chats.py): everything typed there is a card, trusted or not, with
-    no "always"; a message's card names the chat open on the page, read by the harness."""
-    from aha_local.tools import trusted
-
+    """SPEC §5.2: WhatsApp is user-driven (policy/chats.py): everything typed there is a card, with no "always"
+    but for a message to the chat the page named; that card names the chat open on the page, read by the harness."""
     agent, _, fake = setup
     fe = person(accounts)
-    assert trusted.set_trusted(fe, "web.whatsapp.com", True)
     llm.call("browser_navigate", url="https://web.whatsapp.com/")
     llm.call("browser_type", element="Search", target="e1", text="Sam")
     llm.call("browser_type", element="Message", target="e2", text="On my way")
     llm.answer("Sent.")
     await agent.inbound(fe, "tell Sam on WhatsApp I'm on my way")
-    search = await chat.next()  # trusted, yet a card: a chat site
+    search = await chat.next()  # a chat site: typing there is never skipped
     assert search.card["title"] == "Type into Search input textbox on whatsapp.com?" and not search.card.get("always")
     assert search.card["why"].startswith("Everything typed on whatsapp.com is shown to you first")
     await agent.approval_reply(fe, search.card["id"], "approve")
@@ -391,7 +393,7 @@ async def test_on_whatsapp_web_the_message_box_is_always_a_card_and_the_page_is_
         ("Text", signed, "longtext"),
         ("To", "Sam", "info"),
     ]
-    assert card.card["why"].startswith("A message typed into a chat always asks first")  # the card's (i)
+    assert card.card["why"].startswith("Nothing goes out in your name without your OK")  # the card's (i)
     assert any(c == chats.WHATSAPP for c in fake.contexts[-1].codes)  # the harness read the chat
     await agent.approval_reply(fe, card.card["id"], "approve")
     await settle(agent)
@@ -450,11 +452,13 @@ async def test_on_whatsapp_web_no_open_chat_means_nothing_is_typed(setup, llm, c
 async def test_a_message_box_on_any_site_is_a_signed_card(setup, llm, chat, accounts):
     """Seen 2026-11-26: LinkedIn messages went unsigned, as ordinary typing on a site, since only WhatsApp was on
     a list. The field's own label says it's a message box."""
-    from aha_local.tools import trusted
+    from aha_local.tools import trust
 
     agent, _, fake = setup
     fe = person(accounts)
-    assert trusted.set_trusted(fe, "www.linkedin.com", True)
+    for key in ("open:linkedin.com", "type:linkedin.com"):  # trusted in Security: no card to open it or search
+        trust.seen(fe, key)
+        trust.set_trusted(fe, key, True)
     llm.call("browser_navigate", url="https://www.linkedin.com/messaging/")
     llm.call("browser_type", element="Search", target="e1", text="Sam")
     llm.call("browser_type", element="message", target="e2", text="Thanks, see you then")
