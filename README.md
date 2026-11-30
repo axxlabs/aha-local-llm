@@ -95,7 +95,7 @@ Setting it up takes about 15 minutes, once per household, on the computer:
    - under Google Auth Platform: **Branding** (app name "sha", your email), **Audience** "External", then
      **Publish app** so it reads "In production" (in "Testing", Google ends every sign-in after 7 days; it stays
      "unverified", which is fine for a household of up to 100 people);
-   - **Data access**: add the scopes `https://www.googleapis.com/auth/gmail.readonly`,
+   - **Data access** (optional: Google uses it only to review apps; sha asks for these when someone connects): the scopes `https://www.googleapis.com/auth/gmail.readonly`,
      `https://www.googleapis.com/auth/gmail.compose`, `https://www.googleapis.com/auth/gmail.modify`,
      `https://www.googleapis.com/auth/calendar.events`,
      `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/drive`;

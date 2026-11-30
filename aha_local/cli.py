@@ -772,7 +772,7 @@ def main(argv: list[str] | None = None) -> None:
      Google Docs and Google Sheets APIs.
   2. Google Auth Platform: Branding (app name "sha"), Audience "External", then Publish app
      ("In production"; it stays unverified, which is fine for your household: Google shows a warning).
-  3. Data access: add the scopes gmail.readonly, gmail.compose, gmail.modify, calendar.events,
+  3. (Optional) Data access: the scopes gmail.readonly, gmail.compose, gmail.modify, calendar.events,
      calendar.calendarlist.readonly and drive.
   4. Clients: create an OAuth client of type "Desktop app" and download its JSON.
   5. aha mail setup --client <that file>
