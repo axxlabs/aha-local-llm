@@ -59,6 +59,7 @@ class AgentOut(Protocol):
         text: str,
         image: Image | None = None,
         run: str = "",
+        replies: list[str] | None = None,
     ) -> None: ...
     async def steps(self, account: Account) -> None: ...  # the request's Details line (SPEC §7.4 "Details")
     async def act(self, account: Account, text: str) -> None: ...  # one thing a request did, as it happens
@@ -294,11 +295,15 @@ class Agent:
         image: Image | None = None,
         run: str = "",
     ) -> None:
-        """`run`: the request it ends (its Details line, SPEC §7.4)."""
+        """`run`: the request it ends (its Details line, SPEC §7.4). Quick replies the model listed go with it as
+        buttons, out of its text (SPEC §7.4 "Quick replies")."""
         self.last_activity = time.monotonic()
         self.session(account).sent += 1
-        account.transcript({"kind": "out", "text": text, "image": bool(image)})
-        await self.out.message(account, text[:20_000], image, run)
+        text, replies = messages.split_replies(text)
+        account.transcript(
+            {"kind": "out", "text": text, "image": bool(image), **({"replies": replies} if replies else {})}
+        )
+        await self.out.message(account, text[:20_000], image, run, replies)
 
     # ---- inbound
 
@@ -593,6 +598,7 @@ class Agent:
             if answer or record:
                 run = "" if quiet else TASK.get() or ""
                 await self.send(account, answer, run=run)
+            answer = messages.split_replies(answer)[0]  # the buttons aren't part of what was said
             account.transcript({"kind": "answer", "text": answer, **({"ended": ended} if ended else {})})
             context.record_turn(account, topic, asked, answer, record, steps)
             if topic and (used := self.session(account).last_tokens):

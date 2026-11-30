@@ -116,7 +116,7 @@ class Chat:
         self.events: list[dict] = []  # the records sent live, for the Details line
         self.details = 0  # Details lines
 
-    async def message(self, account, text, image=None, run="") -> None:
+    async def message(self, account, text, image=None, run="", replies=None) -> None:
         self.order.append(("msg", text))
         topic = topics.TOPIC.get()  # the topic it was sent in, as the real channel tags it (SPEC §4.1)
         self.sent.append(
@@ -127,6 +127,7 @@ class Chat:
                 card=None,
                 run=run,
                 topic=topic,
+                replies=replies or [],
             )
         )
 

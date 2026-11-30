@@ -20,6 +20,24 @@ async def test_plain_answer_and_turn_recorded(agent, llm, chat, accounts):
     assert [t["content"] for t in turns] == ["hi", "Hello Fe!"]
 
 
+async def test_quick_replies_go_as_buttons_out_of_the_text(agent, llm, chat, accounts):
+    llm.answer("Two tables are free. Which one?\n<replies>\n- Book the 8pm table\n2. Show other times\n</replies>")
+    await say(agent, "a table for 4 on Saturday")
+    await settle(agent)
+    assert chat.texts() == ["Two tables are free. Which one?"]
+    assert chat.sent[-1].replies == ["Book the 8pm table", "Show other times"]
+    turns = person(accounts).load_context()["turns"]
+    assert turns[-1]["content"] == "Two tables are free. Which one?"  # the topic's record has no tag either
+
+
+def test_reading_quick_replies():
+    split = messages.split_replies
+    assert split("Hi") == ("Hi", [])
+    many = "Ok?\n<REPLIES>\nYes\nyes\n“No”\n* Later\nMaybe\nNever\n" + "x" * 61 + "\n</replies>"
+    assert split(many) == ("Ok?", ["Yes", "No", "Later", "Maybe"])  # once each, at most 4, none too long
+    assert split("Ok?\n<replies>\nYes\nNo") == ("Ok?", ["Yes", "No"])  # cut short: no closing tag
+
+
 async def test_memory_save_needs_approval_and_lands_in_context(agent, llm, chat, accounts):
     llm.call("memory_add", text="Name is Felipe")
     llm.answer("Nice to meet you.")

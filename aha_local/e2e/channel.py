@@ -206,8 +206,11 @@ class Channel:
         text: str,
         image: Image | None = None,
         run: str = "",
+        replies: list[str] | None = None,
     ) -> None:
         item: dict = {"t": "msg", "role": "aha", "text": text}
+        if replies:  # quick replies: buttons under it while it's the topic's latest (§7.4 "Quick replies")
+            item["replies"] = replies
         if run:  # the request it ends: its Details line comes after it (§7.4)
             item["run"] = run
         if image is not None:
