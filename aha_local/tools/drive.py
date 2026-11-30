@@ -127,12 +127,15 @@ async def json_of(ctx: ToolContext, method: str, url: str, conn: dict | None, **
 # ---- ids, names and folders
 
 
-def ref(account, value) -> tuple[dict, str] | None:
-    m = FILE_ID.match(str(value or "").strip())
+def refs(account, value) -> list[tuple[dict, str]]:
+    """Where a file id may be: its own account when the id names one, else each connected account."""
+    m = FILE_ID.match(str(value or "").strip().strip("[]\"'`“”"))
     if not m:
-        return None
-    conn = google.pick(account, m.group(1) or "")
-    return (conn, m.group(2)) if conn else None
+        return []
+    if m.group(1):
+        conn = google.pick(account, m.group(1))
+        return [(conn, m.group(2))] if conn else []
+    return [(conn, m.group(2)) for conn in google.connections(account)]
 
 
 def shown(account, conn: dict, fid: str) -> str:
@@ -162,11 +165,13 @@ async def get_ref(ctx: ToolContext, value) -> tuple[dict, dict] | ToolResult:
     """The file a tool was given, read from Drive: (its connection, the file)."""
     if not google.connections(ctx.account):
         return ToolResult(google.NOT_CONNECTED, error=True)
-    found = ref(ctx.account, value)
-    if found is None:
+    places = refs(ctx.account, value)
+    if not places:
         return ToolResult("Give the file's id from drive_search or drive_list, exactly as shown.", error=True)
-    conn, fid = found
-    file = await get(ctx, conn, fid)
+    for conn, fid in places:
+        file = await get(ctx, conn, fid)
+        if isinstance(file, dict):
+            break
     if isinstance(file, ToolResult):
         return file
     if file.get("trashed"):
@@ -224,10 +229,8 @@ async def folder(ctx: ToolContext, value, account: str = "") -> tuple[dict, dict
     """The folder the model named: an id from a listing, a name ("Bills"), or a path from My Drive ("Bills/2026");
     My Drive itself when none was named. (its connection, the folder {id, name})."""
     value = str(value or "").strip().strip("/")
-    found = ref(ctx.account, value) if " " not in value and "/" not in value else None
-    if found and not account:
-        conn, fid = found
-        file = await json_of(ctx, "GET", f"{API}/{fid}", conn, params={"fields": FIELDS, "supportsAllDrives": "true"})
+    for conn, fid in [] if account else refs(ctx.account, value):
+        file = await get(ctx, conn, fid)
         if isinstance(file, dict) and file.get("mimeType") == FOLDER and not file.get("trashed"):
             return conn, file
     conns = _conns(ctx, account)
@@ -373,6 +376,7 @@ async def drive_list(args: dict, ctx: ToolContext) -> ToolResult:
     conn, where = found
     q = f"'{where['id']}' in parents and trashed = false"
     query = {"q": q, "fields": f"files({FIELDS})", "pageSize": MAX_LISTED, "orderBy": "folder,name"}
+    query |= {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}  # a shared drive's folder too
     r = await json_of(ctx, "GET", API, conn, params=query)
     if isinstance(r, ToolResult):
         return r

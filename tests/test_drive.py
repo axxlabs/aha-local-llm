@@ -390,3 +390,26 @@ async def test_editing_a_sheet_and_a_text_file(fake, two, config):
     assert fake.files["at-fe"]["txtList0001"]["data"] == b"milk\neggs\nbread\n"
     pdf_edit = await drive.drive_edit({"id": "pdfBill0001", "append": "x"}, ctx)
     assert pdf_edit.error and "only change Google Docs" in pdf_edit.text
+
+
+async def test_with_two_accounts_ids_from_a_search_read_and_list(fake, two, config):
+    fe, _ = two
+    fe.vault.write_json(
+        fe.dir / "mail.json",
+        {
+            "connections": [
+                {"provider": "gmail", "email": "hb@example.com", "refresh_token": "rt-hb"},
+                {"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe"},
+            ]
+        },
+    )
+    ctx = ctx_for(fe, config)
+    found = await drive.drive_search({"query": "boiler"}, ctx)
+    assert "[fe@example.com/docNotes001] House notes" in found.text
+    for given in ("fe@example.com/docNotes001", "[fe@example.com/docNotes001]", "docNotes001"):
+        doc = await drive.drive_read({"id": given}, ctx)  # bare: not in the first account, found in the second
+        assert "Worcester 30i" in doc.text, given
+    listed = await drive.drive_list({"folder": "fe@example.com/fBills00001"}, ctx)
+    assert "“Bills”" in listed.text and "Electricity Nov.pdf" in listed.text
+    bare = await drive.drive_list({"folder": "fBills00001"}, ctx)
+    assert "Electricity Nov.pdf" in bare.text
