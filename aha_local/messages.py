@@ -155,9 +155,20 @@ CALL_WORDS = {
     "create_scheduled_topic": lambda a: f"Set this topic to check on its own: {a.get('waiting_for', '')}",
     "topic_stop": lambda a: f"Stopped topic {str(a.get('number', '')).strip().lstrip('#')} checking on its own",
     "topic_next_check": lambda a: f"Moved the next check to {a.get('at', '')}",
-    "check_result": lambda a: f"Reported: {a.get('outcome', '')}",
+    "check_result": lambda a: CHECKED.get(str(a.get("outcome", "")).strip().lower(), "Checked"),
     "browser_login": lambda a: "Signed in",
     "browser_human_check": lambda a: "Asked you to do a human check",
+}
+
+
+# How a topic's check ended (check_result), as its line in the chat says it (2026-11-30: "Reported: waiting"
+# meant nothing to the person)
+CHECKED = {
+    "waiting": "Checked: nothing new yet",
+    "notify": "Checked: there's news",
+    "needs_you": "Checked: it needs you",
+    "done": "Checked: it's done",
+    "failed": "Checked: it can't happen now",
 }
 
 
