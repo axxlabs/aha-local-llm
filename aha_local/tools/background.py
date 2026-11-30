@@ -3,7 +3,7 @@
 """Topics that wait (SPEC §4.1): a topic sent to the background wakes up on its own, inside itself.
 
 When the work has to wait (a reply, a delivery, a page changing, a time), the model schedules the topic it's working
-in (`create_scheduled_topic`, a card first): what it waits for, how each wakeup checks, when (every so many minutes,
+in (`create_scheduled_topic`, no card): what it waits for, how each wakeup checks, when (every so many minutes,
 at least 5; or at given times: once, daily, weekly or monthly) and what ends it (or never). The model moves its own
 next check with `topic_next_check`. The schedule is the topic's own (topics.json).
 Wakeups run only when the household is idle (nobody typed or answered a card for 5 minutes, no request running), one
@@ -24,9 +24,7 @@ from zoneinfo import ZoneInfo
 
 from .. import dates, topics
 from ..accounts import Account
-from ..approvals import Field
 from ..policy import addresses
-from . import guard
 from .registry import Registry, Tool, ToolContext, ToolResult, params, string
 
 log = logging.getLogger("aha.background")
@@ -40,12 +38,10 @@ MAX_PROMPT = 2000
 MAX_LAST = 4000  # the previous wakeup's whole note, given to the next one
 IDLE_AFTER = 5 * 60  # seconds without input from anyone before a wakeup runs
 CHECK_EVERY = 30.0
-CHECKS = "When it checks"
 MAX_AT = 6
 REPEATS = ("once", "daily", "weekly", "monthly")
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 SPAN = {"once": 1440, "daily": 1440, "weekly": 7 * 1440, "monthly": 30 * 1440}  # minutes, for "later than planned"
-DONE_WHEN = "Done when (or never)"
 MAX_DONE_WHEN = 300
 NEVER = "never"
 OUTCOMES = ("waiting", "notify", "needs_you", "done", "failed")
@@ -174,7 +170,7 @@ def schedule_words(s: dict) -> str:
 
 
 def checks_line(s: dict) -> str:
-    """The schedule as the card shows it and reads it back (parse_checks)."""
+    """The schedule as one line, as the strip's Edit reads it back (parse_checks)."""
     repeat = repeat_of(s)
     return f"{repeat} {', '.join(s['at'])}" if repeat else f"every {s['every']} minutes"
 
@@ -390,23 +386,7 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
             "create_scheduled_topic again.",
             error=True,
         )
-    # It goes on later on its own, without the person watching, so they approve it (SPEC §4.1).
-    fields = [
-        Field("Waiting for", title),
-        Field("How to check", prompt, "longtext"),
-        Field(DONE_WHEN, ends),
-        Field(CHECKS, checks_line(schedule)),
-    ]
-    d, refused = await guard.send(ctx, "task", "Check on this later, on its own?", fields)
-    if refused:
-        return refused
-    v, now = d.values, time.time()
-    got, why = _validate(v[0], v[1], parse_checks(v[3], tz, now), v[2])
-    if got is None:
-        return ToolResult(
-            f"The edited details weren't valid ({why}), so nothing was deferred. Ask the person.", error=True
-        )
-    title, prompt, schedule, ends = got
+    now = time.time()
     s = {
         "title": title,
         "prompt": prompt,
@@ -415,18 +395,8 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
         **({"tz": ctx.config.timezone} if schedule.get("at") else {}),
         "created": int(now),
         "checks": 0,
-        **({"card": d.card} if d.card else {}),
-        # What its wakeups may open: the prompt's addresses this request was shown, and any the person wrote in it
-        # on the card (their own words).
-        **(
-            {"links": links}
-            if (
-                links := [
-                    u for u in _urls(prompt) if u not in model_urls or not addresses.made_up(u, ctx.task.seen_urls)
-                ]
-            )
-            else {}
-        ),
+        # What its wakeups may open: the prompt's addresses, all ones this request was shown.
+        **({"links": model_urls} if model_urls else {}),
     }
     s["next"] = next_check(s, now)
     if s["next"] is None:

@@ -55,15 +55,7 @@ def idle(agent, seconds: float = IDLE + 1) -> None:
     agent.last_input = time.time() - seconds
 
 
-async def approve_next_card(agent, chat, account, decision: str = "approve"):
-    card = await chat.next()
-    while card.card is None:
-        card = await chat.next()
-    await agent.approval_reply(account, card.card["id"], decision)
-    return card
-
-
-async def test_deferring_needs_a_card_with_every_detail_and_schedules_this_topic(runner, agent, llm, chat, accounts):
+async def test_deferring_schedules_this_topic_without_a_card(runner, agent, llm, chat, accounts):
     fe = person(accounts)
     llm.call(
         "create_scheduled_topic",
@@ -74,17 +66,8 @@ async def test_deferring_needs_a_card_with_every_detail_and_schedules_this_topic
     )
     llm.answer("I'll watch for Sam's reply.")
     await agent.inbound(fe, "tell me when Sam answers")
-    card = await chat.next()
-    assert card.card["kind"] == "task" and card.card["icon"] == "⏳"
-    assert card.card["buttons"] == ["Start", "Edit", "Don't"]
-    assert [(f["label"], f["value"]) for f in card.card["fields"]] == [
-        ("Waiting for", "Reply from Sam about Saturday"),
-        ("How to check", "Search the email for a reply from sam@example.com about Saturday."),
-        (background.DONE_WHEN, "it happened"),
-        (background.CHECKS, "every 15 minutes"),
-    ]
-    await agent.approval_reply(fe, card.card["id"], "approve")
     await settle(agent)
+    assert all(m.card is None for m in chat.sent)
     n = chat.sent[-1].topic
     entry = topics.get(fe, n)
     assert entry["state"] == "scheduled" and entry["schedule"]["every"] == 15
@@ -92,18 +75,13 @@ async def test_deferring_needs_a_card_with_every_detail_and_schedules_this_topic
     assert [e["n"] for e in topics.all_topics(fe)] == [n]  # no second topic: this one waits
 
 
-async def test_a_declined_or_too_frequent_deferral_schedules_nothing(runner, agent, llm, chat, accounts):
+async def test_a_too_frequent_deferral_schedules_nothing(runner, agent, llm, chat, accounts):
     fe = person(accounts)
     llm.call("create_scheduled_topic", done_when="it happened", waiting_for="X", prompt="Check x", every_minutes=1)
     llm.answer("OK.")
     await agent.inbound(fe, "watch x every minute")
     await settle(agent)
     assert "at most every 5 minutes" in str(llm.requests[-1]["messages"][-1])
-    llm.call("create_scheduled_topic", done_when="it happened", waiting_for="X", prompt="Check x", every_minutes=5)
-    llm.answer("OK.")
-    await agent.inbound(fe, "every 5 then")
-    await approve_next_card(agent, chat, fe, "decline")
-    await settle(agent)
     assert not [e for e in topics.all_topics(fe) if e.get("schedule")]
 
 
@@ -271,7 +249,6 @@ async def test_something_at_a_time_of_day_wakes_then_every_day(runner, agent, ll
     )
     llm.answer("Every morning at 08:00.")
     await agent.inbound(fe, "summarise my email every morning")
-    await approve_next_card(agent, chat, fe)
     await settle(agent)
     [entry] = [e for e in topics.all_topics(fe) if e.get("schedule")]
     s = entry["schedule"]
@@ -297,7 +274,6 @@ async def test_a_deferral_never_keeps_an_address_the_model_made_up(runner, agent
         )
     llm.answer("Watching it.")
     await agent.inbound(fe, f"tell me when {sent} says delivered")
-    await approve_next_card(agent, chat, fe)
     await settle(agent)
     refused = [m["content"] for m in llm.requests[-1]["messages"] if m.get("role") == "tool"][-2]
     assert refused.startswith(f"Not deferred: {guessed} isn't in anything you read")
@@ -403,7 +379,6 @@ async def test_a_once_ends_after_its_check_unless_the_model_moves_it(runner, age
     )
     llm.answer("I'll remind you.")
     await agent.inbound(fe, "remind me to call Sam in 2 hours")
-    await approve_next_card(agent, chat, fe)
     await settle(agent)
     [entry] = [e for e in topics.all_topics(fe) if e.get("schedule")]
     n = entry["n"]
@@ -428,7 +403,6 @@ async def test_the_strip_edit_sets_times_from_its_line(runner, agent, llm, chat,
     llm.call("create_scheduled_topic", done_when="never", waiting_for="Prices", prompt="Check x", every_minutes=60)
     llm.answer("Watching.")
     await agent.inbound(fe, "watch prices")
-    await approve_next_card(agent, chat, fe)
     await settle(agent)
     [entry] = [e for e in topics.all_topics(fe) if e.get("schedule")]
     n = entry["n"]
