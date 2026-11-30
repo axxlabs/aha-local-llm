@@ -28,7 +28,7 @@ def test_the_model_file_loads_only_for_its_model(accounts):
     base, own = context.system_prompt("qwen3.6-35b"), context.system_prompt(THREE_BIT)
     assert (
         own.startswith(base)
-        and "Every reply either calls tools" in own
+        and "Each reply calls tools" in own
         and "DD/MM/YYYY" not in own
         and "Never build a URL from memory" in own
     )
@@ -48,7 +48,7 @@ async def test_skill_read_returns_the_body_and_names_the_others():
     reg = Registry()
     skills.register(reg)
     ok = await reg.call("skill_read", {"name": "Bookings"}, ctx)
-    assert not ok.error and "confirmation page" in ok.text and "bookings" in task.skills
+    assert not ok.error and "Report the confirmation" in ok.text and "bookings" in task.skills
     missing = await reg.call("skill_read", {"name": "cooking"}, ctx)
     assert missing.error and "whatsapp" in missing.text
 

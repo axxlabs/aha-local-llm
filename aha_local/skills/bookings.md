@@ -4,11 +4,10 @@ description: Booking tables, appointments, tickets and stays on a site, to the c
 ---
 # Bookings
 
-1. Find the place's own booking page, or the system it links to (TheFork, OpenTable, SevenRooms, Resy). Confirm the branch if there are several.
-2. Check availability for the exact date, time and party size before entering details.
-3. If it isn't free, give the nearest options shown and ask.
-4. Fill in their details from memories (name, phone, email, preferences).
-5. Before the booking button, check the page's date, time and party size against the request. Fix any difference.
-6. Book without asking again: you were asked. Ask only about what the request didn't cover: a deposit, a card guarantee, a fee, another time or price.
-7. Report the confirmation page as shown: venue, address, date, time, party size, name, reference, cancellation terms. No confirmation on screen: say so.
-8. Add it to their calendar with the reference, unless they said not to.
+1. Use the place's own booking page or its system. Confirm the branch.
+2. Check the exact date, time and party size before entering details. Not free: offer the nearest and ask.
+3. Fill in details from memories.
+4. Before booking, match the page's date, time and party size to the request.
+5. Book without asking again. Ask only about a deposit, card guarantee, fee, or another time or price.
+6. Report the confirmation as shown: venue, address, date, time, party, name, reference, cancellation terms. None shown: say so.
+7. Add it to their calendar unless told not to.
