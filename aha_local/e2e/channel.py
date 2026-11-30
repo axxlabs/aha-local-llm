@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import __version__, actions, diagnostics, messages, reports, titles, topics
+from .. import __version__, actions, diagnostics, messages, reports, search, titles, topics
 from ..accounts import TASK, Account, Accounts, Device
 from ..certs import needs_renewal
 from ..items import Image
@@ -604,6 +604,13 @@ class Channel:
             await browser.clear(r.account, via="settings")
         await r.reply({"t": "browser", "sites": await browser.listing(r.account) if browser is not None else []})
 
+    async def _search(self, r: Request) -> None:
+        """The topic filter (SPEC §7.4 "Filter"): the topics whose whole history matches the words, with how many
+        items match in each. `id` comes back so the app keeps only the answer to what's typed now."""
+        q = clean_text(r.msg.get("q"), search.MAX_QUERY) or ""
+        rid = r.msg.get("id") if isinstance(r.msg.get("id"), int) else 0
+        await r.reply({"t": "search", "id": rid, "q": q, "topics": search.matches(r.account, q)})
+
     async def _security(self, r: Request) -> None:
         """Security (SPEC §5.7): where sha's cards went, the most asked first, each with its trust. The person's
         own choice, so no card."""
@@ -810,6 +817,7 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "model_set": Channel._model,
     "trace_request": Channel._trace,
     "memories_request": Channel._memories,
+    "search": Channel._search,
     "memory_forget": Channel._memories,
     "stats_watch": Channel._stats_watch,
     "topic_idle": Channel._topic,
