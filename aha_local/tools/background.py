@@ -3,8 +3,9 @@
 """Topics that wait (SPEC §4.1): a topic sent to the background wakes up on its own, inside itself.
 
 When the work has to wait (a reply, a delivery, a page changing, a time), the model schedules the topic it's working
-in (`create_scheduled_topic`, a card first): what it waits for, how each wakeup checks, how often (every so many
-minutes, at least 5, or at times of day) and what ends it (or never). The schedule is the topic's own (topics.json).
+in (`create_scheduled_topic`, a card first): what it waits for, how each wakeup checks, when (every so many minutes,
+at least 5; or at given times: once, daily, weekly or monthly) and what ends it (or never). The model moves its own
+next check with `topic_next_check`. The schedule is the topic's own (topics.json).
 Wakeups run only when the household is idle (nobody typed or answered a card for 5 minutes, no request running), one
 at a time, in the topic, with its turns in view, so whatever the person wrote there since is read. A wakeup ends
 with check_result: waiting (only its ✓ action lines show), notify (news; it goes on), needs_you (a question; the
@@ -14,6 +15,7 @@ topic waits on the person, its wakeups paused until they answer), done or failed
 from __future__ import annotations
 
 import asyncio
+import calendar
 import datetime as dt
 import logging
 import re
@@ -38,8 +40,11 @@ MAX_PROMPT = 2000
 MAX_LAST = 4000  # the previous wakeup's whole note, given to the next one
 IDLE_AFTER = 5 * 60  # seconds without input from anyone before a wakeup runs
 CHECK_EVERY = 30.0
-CHECKS = "Checks (every N minutes, or times of day like 08:00, 18:00)"
+CHECKS = "When it checks"
 MAX_AT = 6
+REPEATS = ("once", "daily", "weekly", "monthly")
+DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+SPAN = {"once": 1440, "daily": 1440, "weekly": 7 * 1440, "monthly": 30 * 1440}  # minutes, for "later than planned"
 DONE_WHEN = "Done when (or never)"
 MAX_DONE_WHEN = 300
 NEVER = "never"
@@ -51,8 +56,7 @@ WAKE = (
     "The conversation above is this topic so far: what the user wrote in it since it was set up changes what to "
     "do. Check now: open and read what you're checking before you answer, never answer from memory. Finish by "
     "calling check_result with one outcome and its message:\n"
-    "waiting: one line on what you found, when it hasn't happened yet. Nothing is shown to the user; you'll check "
-    "again in {every}.\n"
+    "waiting: one line on what you found, when it hasn't happened yet. Nothing is shown to the user. {again}\n"
     "notify: the message for the user, when there's news and it goes on. Only what's new since last time.\n"
     "needs_you: the question for the user, when you can't go on without their answer (a choice, a detail only "
     "they know). Checks pause until they answer in this topic.\n"
@@ -125,7 +129,11 @@ def resume(account: Account, n: int) -> None:
     """The person answered in a topic whose wakeups waited on them: they go on, from now."""
     s = schedule_of(account, n)
     if s and s.get("paused"):
-        change(account, n, lambda s: {**s, "paused": False, "next": next_check(s, time.time())})
+        nxt = next_check(s, time.time())
+        if nxt is None:
+            stop(account, n)  # a once whose time passed: the person's answer is the rest of it
+        else:
+            change(account, n, lambda s: {**s, "paused": False, "next": nxt})
 
 
 def _urls(text: str) -> list[str]:
@@ -146,11 +154,29 @@ def every_words(minutes: int) -> str:
     return f"{minutes} minutes"
 
 
+def repeat_of(s: dict) -> str:
+    """once, daily, weekly or monthly; "" for an interval. A schedule from before repeats with times is daily."""
+    return s.get("repeat") or ("daily" if s.get("at") else "")
+
+
 def schedule_words(s: dict) -> str:
-    """'every 30 minutes', 'every day at 08:00 and 18:00'."""
-    if s.get("at"):
-        return "every day at " + " and ".join(s["at"])
+    """'every 30 minutes', 'every day at 08:00 and 18:00', 'every week on Mon 08:00', 'once on 2026-12-24 09:00'."""
+    repeat, times = repeat_of(s), " and ".join(s.get("at", []))
+    if repeat == "daily":
+        return f"every day at {times}"
+    if repeat == "weekly":
+        return f"every week on {times}"
+    if repeat == "monthly":
+        return "every month on day " + " and ".join(t.replace(" ", " at ") for t in s["at"])
+    if repeat == "once":
+        return f"once on {times}"
     return "every " + every_words(s["every"])
+
+
+def checks_line(s: dict) -> str:
+    """The schedule as the card shows it and reads it back (parse_checks)."""
+    repeat = repeat_of(s)
+    return f"{repeat} {', '.join(s['at'])}" if repeat else f"every {s['every']} minutes"
 
 
 def describe(n: int, s: dict, tz: ZoneInfo) -> str:
@@ -184,53 +210,130 @@ def _every(value) -> tuple[int | None, str]:
     return minutes, ""
 
 
-AT = re.compile(r"^([01]?\d|2[0-3])[:h.]([0-5]\d)$")
+ITEM = re.compile(
+    r"^(?:(?:(\d{4})-(\d{1,2})-(\d{1,2})|([a-z]{3})[a-z]*|(\d{1,2})(?:st|nd|rd|th)?)(?:[\s,]+|t)(?:at\s+)?)?"
+    r"([01]?\d|2[0-3])[:h.]([0-5]\d)$"
+)
 
 
-def _at(value) -> tuple[list[str] | None, str]:
-    """Times of day ("08:00"), sorted, from a list or "08:00, 18:00"; None with why when one isn't a time."""
-    items = value if isinstance(value, list) else re.split(r"[,;\s]+", str(value or ""))
-    times = []
-    for item in items:
-        text = str(item).strip().lower().removeprefix("at ")
-        if not text:
-            continue
-        m = AT.match(text)
+def _day_fits(repeat: str, day: dt.date, on: str) -> bool:
+    if repeat == "weekly":
+        return DAYS[day.weekday()] == on
+    if repeat == "monthly":  # the 31st is the last day in a shorter month
+        return day.day == min(int(on), calendar.monthrange(day.year, day.month)[1])
+    return True
+
+
+def _next_of(repeat: str, item: str, tz: ZoneInfo, now: float) -> float | None:
+    """An item's next time after now ("2026-12-24 09:00", "08:00", "Mon 08:00", "15 08:00"), or None."""
+    *on, hm = item.split()
+    h, m = (int(x) for x in hm.split(":"))
+    if repeat == "once":
+        when = dt.datetime.combine(dt.date.fromisoformat(on[0]), dt.time(h, m), tz).timestamp()
+        return when if when > now + 30 else None
+    today = dt.datetime.fromtimestamp(now, tz).date()
+    for k in range(0, 63):
+        day = today + dt.timedelta(days=k)
+        if _day_fits(repeat, day, on[0] if on else ""):
+            when = dt.datetime.combine(day, dt.time(h, m), tz).timestamp()
+            if when > now + 30:
+                return when
+    return None
+
+
+def _items(value) -> list[str]:
+    items = value if isinstance(value, list) else re.split(r"[,;\n]+", str(value or ""))
+    return [str(i).strip() for i in items if str(i).strip()]
+
+
+def _when(repeat: str, value, tz: ZoneInfo, now: float) -> tuple[list[str] | None, str]:
+    """The times for a repeat, each as it's kept: once "2026-12-24 09:00", daily "08:00", weekly "Mon 08:00",
+    monthly "15 08:00"; None with why when one doesn't fit."""
+    out = []
+    for item in _items(value):
+        m = ITEM.match(item.lower().removeprefix("at ").strip())
         if not m:
-            return None, f"{item!r} isn't a time of day: give times like 08:00 or 18:30"
-        times.append(f"{int(m.group(1)):02d}:{m.group(2)}")
-    if len(times) > MAX_AT:
-        return None, f"at most {MAX_AT} times a day"
-    return sorted(set(times)), ""
+            return None, f"{item!r} isn't a time: give it as YYYY-MM-DD HH:MM"
+        y, mo, d, name, dom, h, mi = m.groups()
+        hm = f"{int(h):02d}:{mi}"
+        try:
+            date = dt.date(int(y), int(mo), int(d)) if y else None
+        except ValueError:
+            return None, f"{item!r} isn't a date"
+        weekday = name.title() if name else DAYS[date.weekday()] if date else ""
+        if name and weekday not in DAYS:
+            return None, f"{item!r} isn't a day of the week"
+        if repeat == "daily":
+            out.append(hm)
+        elif repeat == "weekly":
+            if not weekday:
+                return None, f"{item!r}: give the day, like YYYY-MM-DD HH:MM"
+            out.append(f"{weekday} {hm}")
+        elif repeat == "monthly":
+            day = int(dom) if dom else date.day if date else 0
+            if not 1 <= day <= 31:
+                return None, f"{item!r}: give the day, like YYYY-MM-DD HH:MM"
+            out.append(f"{day} {hm}")
+        else:  # once: a time without a date is its next one
+            if date is None:
+                kind, on = ("weekly", weekday) if name else ("monthly", dom) if dom else ("daily", "")
+                when = _next_of(kind, f"{on} {hm}".strip(), tz, now)
+                date = dt.datetime.fromtimestamp(when, tz).date() if when else None
+            if date is None:
+                return None, f"{item!r} isn't a time"
+            text = f"{date.isoformat()} {hm}"
+            when = _next_of("once", text, tz, now)
+            if when is None:
+                return None, f"{text} has passed"
+            if when > now + MAX_AHEAD:
+                return None, f"{text} is more than a year away"
+            out.append(text)
+    if not out:
+        return None, "give at least one time, as YYYY-MM-DD HH:MM"
+    if len(set(out)) > MAX_AT:
+        return None, f"at most {MAX_AT} times"
+    return sorted(set(out)), ""
 
 
-def next_check(s: dict, now: float) -> float:
-    """When it wakes next after `now`: its next time of day (in its own time zone), or its interval."""
-    if s.get("at"):
-        tz = dates.tz(s.get("tz") or "UTC")
-        day = dt.datetime.fromtimestamp(now, tz).date()
-        for k in range(0, 3):
-            for t in s["at"]:
-                h, m = (int(x) for x in t.split(":"))
-                when = dt.datetime.combine(day + dt.timedelta(days=k), dt.time(h, m), tz).timestamp()
-                if when > now + 30:
-                    return when
-    return now + s["every"] * 60
+def next_check(s: dict, now: float) -> float | None:
+    """When it wakes next after `now`: its next time (in its own time zone), or its interval; None when a once
+    has no time left."""
+    repeat = repeat_of(s)
+    if not repeat:
+        return now + s["every"] * 60
+    tz = dates.tz(s.get("tz") or "UTC")
+    times = [t for t in (_next_of(repeat, i, tz, now) for i in s["at"]) if t]
+    return min(times) if times else None
 
 
-def _schedule(every, at) -> tuple[tuple[int, list[str]] | None, str]:
-    """(minutes, times of day) from the tool or the card: one of the two, never both."""
-    times, why = _at(at) if at not in (None, "", []) else ([], "")
-    if times is None:
-        return None, why
-    if times:
+def _schedule(every, repeat, at, tz: ZoneInfo, now: float) -> tuple[dict | None, str]:
+    """{every, repeat, at} from the tool: an interval, or a repeat and its times; never both."""
+    repeat = str(repeat or "").strip().lower()
+    if _items(at) or repeat:
         if every not in (None, ""):
-            return None, "give `every_minutes` or `at`, not both"
-        return (1440 // len(times), times), ""
+            return None, "give `every_minutes`, or `repeat` and `at`: not both"
+        if repeat not in REPEATS:
+            return None, f"give `repeat`: {', '.join(REPEATS)}"
+        times, why = _when(repeat, at, tz, now)
+        if times is None:
+            return None, why
+        return {"every": SPAN[repeat] // len(times), "repeat": repeat, "at": times}, ""
     if every in (None, ""):
-        return None, "give `every_minutes` (how often) or `at` (times of day, like 08:00 for every morning)"
+        return None, "give `every_minutes` (how often), or `repeat` and `at` (when)"
     minutes, why = _every(every)
-    return ((minutes, []), "") if minutes is not None else (None, why)
+    return ({"every": minutes}, "") if minutes is not None else (None, why)
+
+
+def parse_checks(text: str, tz: ZoneInfo, now: float) -> tuple[dict | None, str]:
+    """The card's or the strip's line (checks_line): "every 15 minutes", "daily 08:00, 18:00", "weekly Mon 08:00",
+    "monthly 15 08:00", "once 2026-12-24 09:00"; bare minutes, or bare times (daily), as before."""
+    t = " ".join(str(text or "").split()).lower()
+    if m := re.fullmatch(r"(?:every\s+)?(\d+)(?:\s*(?:m|min|mins|minutes?))?", t):
+        return _schedule(m.group(1), None, None, tz, now)
+    word, _, rest = t.partition(" ")
+    if word in REPEATS:
+        return _schedule(None, word, rest, tz, now)
+    return _schedule(None, "daily", t, tz, now)
 
 
 def _done_when(value) -> str:
@@ -239,7 +342,8 @@ def _done_when(value) -> str:
     return NEVER if text.lower().rstrip(".") == NEVER else text
 
 
-def _validate(title, prompt, every, at, done_when):
+def _validate(title, prompt, when, done_when):
+    """`when`: the schedule, or why it isn't one."""
     title, prompt = _clean(title, MAX_TITLE), _prompt(prompt)
     if not title:
         return None, "give a short title: what you're waiting for"
@@ -251,11 +355,10 @@ def _validate(title, prompt, every, at, done_when):
             f"give `done_when`: what ends it (like 'Sam replied about Saturday'), or '{NEVER}' for one that goes "
             "on until the user stops it"
         )
-    schedule, why = _schedule(every, at)
+    schedule, why = when
     if schedule is None:
         return None, why
-    minutes, times = schedule
-    return (title, prompt, minutes, times, ends), ""
+    return (title, prompt, schedule, ends), ""
 
 
 # ---- tools
@@ -267,15 +370,15 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult("There's no topic to defer here.", error=True)
     if ctx.task.wake:
         return ToolResult("This topic already wakes up on its own: report with check_result.", error=True)
-    got, why = _validate(
-        args.get("waiting_for"), args.get("prompt"), args.get("every_minutes"), args.get("at"), args.get("done_when")
-    )
+    tz, now = dates.tz(ctx), time.time()
+    when = _schedule(args.get("every_minutes"), args.get("repeat"), args.get("at"), tz, now)
+    got, why = _validate(args.get("waiting_for"), args.get("prompt"), when, args.get("done_when"))
     if got is None:
         return ToolResult(f"Not deferred: {why}.", error=True)
     others = [e for e in topics.all_topics(ctx.account) if e.get("schedule") and e["n"] != n]
     if len(others) >= MAX_SCHEDULED:
         return ToolResult(f"Not deferred: {MAX_SCHEDULED} topics already wake up on their own.", error=True)
-    title, prompt, minutes, times, ends = got
+    title, prompt, schedule, ends = got
     # Its wakeups open only addresses this request was shown (SPEC §5.2 "Made-up addresses"): one written from
     # memory would be trusted by every wakeup (seen: a tracking address, a 404, the task ended).
     model_urls, made_up = _urls(prompt), [u for u in _urls(prompt) if addresses.made_up(u, ctx.task.seen_urls)]
@@ -292,26 +395,24 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
         Field("Waiting for", title),
         Field("How to check", prompt, "longtext"),
         Field(DONE_WHEN, ends),
-        Field(CHECKS, ", ".join(times) if times else str(minutes)),
+        Field(CHECKS, checks_line(schedule)),
     ]
     d, refused = await guard.send(ctx, "task", "Check on this later, on its own?", fields)
     if refused:
         return refused
-    v = d.values
-    when = v[3].strip()
-    got, why = _validate(v[0], v[1], None if ":" in when else when, when if ":" in when else None, v[2])
+    v, now = d.values, time.time()
+    got, why = _validate(v[0], v[1], parse_checks(v[3], tz, now), v[2])
     if got is None:
         return ToolResult(
             f"The edited details weren't valid ({why}), so nothing was deferred. Ask the person.", error=True
         )
-    title, prompt, minutes, times, ends = got
-    now = time.time()
+    title, prompt, schedule, ends = got
     s = {
         "title": title,
         "prompt": prompt,
         "done_when": ends,
-        "every": minutes,
-        **({"at": times, "tz": ctx.config.timezone} if times else {}),
+        **schedule,
+        **({"tz": ctx.config.timezone} if schedule.get("at") else {}),
         "created": int(now),
         "checks": 0,
         **({"card": d.card} if d.card else {}),
@@ -328,8 +429,9 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
         ),
     }
     s["next"] = next_check(s, now)
+    if s["next"] is None:
+        return ToolResult("Not deferred: its time has passed. Ask the person.", error=True)
     topics.update(ctx.account, n, lambda e: {**e, "schedule": s, "state": "scheduled"})
-    tz = dates.tz(ctx)
     return ToolResult(
         f"Deferred: {describe(n, s, tz)} Wakeups run when the household is idle, so timing isn't exact. Tell the "
         "person briefly what you'll watch for.",
@@ -347,6 +449,24 @@ async def topic_stop(args: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(f"Topic {n} doesn't check on its own.", error=True)
     stop(ctx.account, n)
     return ToolResult("Stopped.", did=f"Stopped topic {n} checking on its own ({entry['schedule']['title']})")
+
+
+async def topic_next_check(args: dict, ctx: ToolContext) -> ToolResult:
+    """The model moves this topic's own next check (SPEC §4.1): a time it learned (a reply promised by Friday, a
+    sale opening at 10:00). Its schedule goes on from there."""
+    n = ctx.task.topic
+    if not n or schedule_of(ctx.account, n) is None:
+        return ToolResult("This topic doesn't check on its own: use create_scheduled_topic.", error=True)
+    tz, now = dates.tz(ctx), time.time()
+    times, why = _when("once", [args.get("at")], tz, now)
+    if times is None:
+        return ToolResult(f"Not moved: {why}.", error=True)
+    when = _next_of("once", times[0], tz, now)
+    change(ctx.account, n, lambda s: {**s, "next": when, "paused": False})
+    return ToolResult(
+        f"The next check is {times[0]}.",
+        did=f"Moved topic {n}'s next check to {dates.in_words(times[0])} {times[0][-5:]}",
+    )
 
 
 async def check_result(args: dict, ctx: ToolContext) -> ToolResult:
@@ -370,8 +490,8 @@ def register(reg: Registry) -> None:
             "Send the topic you're working in to the background: the only way to do anything later. It wakes up "
             "on its own, in this topic, until what you wait for happens: a reply (an email, a WhatsApp message), a "
             "parcel's tracking, a page changing, tickets going on sale; or at a time of day, once or repeating "
-            "('remind me at 6 to call Sam', 'every morning summarise my email'). How often is all you give: "
-            "`every_minutes` (an interval from now) or `at` (times of day, every day). Say in `done_when` what ends "
+            "('remind me at 6 to call Sam', 'every morning summarise my email'). When: `every_minutes` (an interval "
+            "from now), or `repeat` with `at` (once, daily, weekly or monthly). Say in `done_when` what ends "
             "it, always: the event that closes it ('Sam replied about Saturday', 'the parcel is delivered', "
             "'reminded once'), or 'never' for watching that goes on until the user stops it. Each wakeup sees this "
             "topic's conversation and `prompt`: write in it what to look at (the site by its name, like fedex.com, "
@@ -392,11 +512,15 @@ def register(reg: Registry) -> None:
                     "description": f"How often to check, in minutes (at least {MIN_EVERY}), from now: as often as "
                     "it can change and matters, e.g. 15 for a reply, 240 for a delivery, 1440 for a price. Or `at`",
                 },
+                repeat={
+                    "type": "string",
+                    "enum": list(REPEATS),
+                    "description": "Instead of every_minutes: once, or daily, weekly or monthly from the times in `at`",
+                },
                 at={
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Instead of every_minutes: local times of day it checks, every day, HH:MM, "
-                    "e.g. ['08:00'] for every morning, ['18:00'] for every evening",
+                    "description": "With repeat: local times, YYYY-MM-DD HH:MM; the first one for a repeat",
                 },
             ),
             create_scheduled_topic,
@@ -408,6 +532,15 @@ def register(reg: Registry) -> None:
             "Stop a topic from checking on its own (the active ones are listed in the context), when the user asks.",
             params(["number"], number=string("The topic's number")),
             topic_stop,
+        )
+    )
+    reg.add(
+        Tool(
+            "topic_next_check",
+            "Move this topic's next check to another time, when you learn when to look (a reply due Friday, a sale "
+            "opening at 10:00). Its schedule goes on from there.",
+            params(["at"], at=string("Local time, YYYY-MM-DD HH:MM")),
+            topic_next_check,
         )
     )
     reg.add(
@@ -451,16 +584,21 @@ def finish(account: Account, n: int, outcome: str, message: str, stopped: bool) 
         topics.update(account, n, lambda e: {**{k: v for k, v in e.items() if k != "schedule"}, "state": kind})
         return kind
     now = time.time()
+    # A next still ahead stays: Run now's wakeup is an extra one, and topic_next_check moved it.
+    later = s["next"] if s["next"] > now else next_check(s, now)
+    if later is None and kind != "needs_you":  # a once, checked: it's over, unless it was moved
+        account.audit({"topic_schedule_closed": n, "outcome": "once"})
+        state = "done" if kind == "notify" else ""
+        topics.update(account, n, lambda e: {**{k: v for k, v in e.items() if k != "schedule"}, "state": state})
+        return "notify" if kind == "notify" else ""
 
     def checked(s: dict) -> dict:
-        # A Run now wakeup is an extra one: the planned next keeps its time.
-        later = s["next"] if s.get("now") else next_check(s, now)
         return {
             **{k: v for k, v in s.items() if k != "now"},
             "last": _last(text) if text else s.get("last", ""),
             "last_how": kind,
             "last_at": now,
-            "next": later,
+            "next": later or s["next"],  # a once waiting on the person: their answer ends it (resume)
             "checks": s.get("checks", 0) + 1,
             "updates": s.get("updates", 0) + int(kind in ("notify", "needs_you")),
             **({"paused": True} if kind == "needs_you" else {}),
@@ -481,7 +619,7 @@ def interrupted(account: Account, n: int) -> None:
     )
 
 
-EDITABLE = ("title", "prompt", "done_when", "every", "at", "next")  # what the topic's strip sends
+EDITABLE = ("title", "prompt", "done_when", "every", "when", "at", "next")  # what the topic's strip sends
 
 
 def edit(account: Account, n: int, changes: dict) -> str:
@@ -511,13 +649,19 @@ def edit(account: Account, n: int, changes: dict) -> str:
         if minutes is None:
             return why
         new["every"] = minutes
-        new.pop("at", None)  # an interval replaces times of day
-    if changes.get("at"):
-        times, why = _at(changes["at"])
-        if not times:
-            return why or "give times of day like 08:00"
-        new["at"], new["every"] = times, 1440 // len(times)
+        new.pop("at", None)  # an interval replaces times
+        new.pop("repeat", None)
+    if when := changes.get("when") or changes.get("at"):  # `at`: times of day, from an older app
+        tz = dates.tz(s.get("tz") or "UTC")
+        got, why = parse_checks(when if changes.get("when") else f"daily {when}", tz, now)
+        if got is None:
+            return why
+        new = {k: v for k, v in new.items() if k not in ("at", "repeat")} | got
         new.setdefault("tz", s.get("tz") or "UTC")
+        if "next" not in changes:
+            new["next"] = next_check(new, now)
+            if new["next"] is None:
+                return "that time has passed"
     if "next" in changes:
         if not isinstance(changes["next"], int | float) or changes["next"] > now + MAX_AHEAD:
             return "the next check must be a time within a year"
@@ -537,6 +681,12 @@ def _last_line(s: dict, tz: ZoneInfo) -> str:
 
 def wake_prompt(s: dict, now: float, tz: ZoneInfo) -> str:
     late = now - s["next"] > s["every"] * 60
+    nxt = next_check(s, now)
+    again = (
+        f"The next check is {dates.for_model(dt.datetime.fromtimestamp(nxt, tz))}."
+        if nxt
+        else "This is its last check: to check again, call topic_next_check first."
+    )
     done_when = s["done_when"]
     return WAKE.format(
         done_when=done_when,
@@ -546,7 +696,7 @@ def wake_prompt(s: dict, now: float, tz: ZoneInfo) -> str:
         title=s["title"],
         prompt=s["prompt"],
         last=_last_line(s, tz),
-        every=schedule_words(s).removeprefix("every "),
+        again=again,
     )
 
 

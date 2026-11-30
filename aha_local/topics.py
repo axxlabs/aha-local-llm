@@ -174,6 +174,7 @@ def for_app(entry: dict) -> dict:
             "done_when": s.get("done_when", ""),
             "every": s.get("every", 0) * 60,
             **({"at": s["at"]} if s.get("at") else {}),
+            **({"repeat": s.get("repeat") or "daily"} if s.get("at") else {}),
             "next": s.get("next", 0),
             "checks": s.get("checks", 0),
             "paused": bool(s.get("paused")),

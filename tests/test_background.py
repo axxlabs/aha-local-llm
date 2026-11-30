@@ -15,7 +15,7 @@ import pytest
 from aha_local import actions, context, topics
 from aha_local.tools import background, guard
 from aha_local.tools.background import Runner
-from aha_local.tools.registry import TaskState
+from aha_local.tools.registry import TaskState, ToolContext
 
 from .conftest import person, settle
 
@@ -81,7 +81,7 @@ async def test_deferring_needs_a_card_with_every_detail_and_schedules_this_topic
         ("Waiting for", "Reply from Sam about Saturday"),
         ("How to check", "Search the email for a reply from sam@example.com about Saturday."),
         (background.DONE_WHEN, "it happened"),
-        (background.CHECKS, "15"),
+        (background.CHECKS, "every 15 minutes"),
     ]
     await agent.approval_reply(fe, card.card["id"], "approve")
     await settle(agent)
@@ -266,6 +266,7 @@ async def test_something_at_a_time_of_day_wakes_then_every_day(runner, agent, ll
         done_when=background.NEVER,
         waiting_for="Morning summary",
         prompt="Summarise email",
+        repeat="daily",
         at=["08:00"],
     )
     llm.answer("Every morning at 08:00.")
@@ -354,3 +355,88 @@ def test_the_active_topics_are_listed_for_the_model(accounts):
     block = context.context_block(fe, "Europe/London", "Home")
     assert f"topic {n}: Saturday with Sam (checking on its own)" in block
     assert f"topic {other}:" not in block
+
+
+def test_repeats_and_their_next_times():
+    tz = LONDON
+    now = dt.datetime(2026, 11, 30, 12, 0, tzinfo=tz).timestamp()  # a Monday
+    at = lambda s: dt.datetime.fromtimestamp(background.next_check({**s, "tz": "Europe/London"}, now), tz)  # noqa: E731
+    got, _ = background._schedule(None, "weekly", ["2026-12-03 09:00", "Mon 18:00"], tz, now)
+    assert got["at"] == ["Mon 18:00", "Thu 09:00"] and at(got) == dt.datetime(2026, 11, 30, 18, 0, tzinfo=tz)
+    got, _ = background._schedule(None, "monthly", ["2026-01-31 08:00"], tz, now)
+    assert got["at"] == ["31 08:00"] and at(got) == dt.datetime(2026, 12, 31, 8, 0, tzinfo=tz)
+    feb = dt.datetime(2027, 2, 1, tzinfo=tz).timestamp()
+    nxt = background.next_check({**got, "tz": "Europe/London"}, feb)
+    assert dt.datetime.fromtimestamp(nxt, tz).date() == dt.date(2027, 2, 28)  # the last day of a short month
+    got, _ = background._schedule(None, "once", ["2026-12-24 09:00"], tz, now)
+    assert got["at"] == ["2026-12-24 09:00"] and at(got) == dt.datetime(2026, 12, 24, 9, 0, tzinfo=tz)
+    later = dt.datetime(2026, 12, 25, tzinfo=tz).timestamp()
+    assert background.next_check({**got, "tz": "Europe/London"}, later) is None  # a once is over after its time
+    got, _ = background._schedule(None, "once", ["10:00"], tz, now)  # no date: the next 10:00
+    assert got["at"] == ["2026-12-01 10:00"]
+    assert background._schedule(None, "once", ["2026-11-01 09:00"], tz, now)[1] == "2026-11-01 09:00 has passed"
+    assert "give `repeat`" in background._schedule(None, None, ["08:00"], tz, now)[1]
+    assert "give the day" in background._schedule(None, "weekly", ["08:00"], tz, now)[1]
+    assert "not both" in background._schedule(15, "daily", ["08:00"], tz, now)[1]
+    # The card's line reads back as it was written
+    for s in (
+        {"every": 15},
+        {"repeat": "weekly", "at": ["Mon 18:00", "Thu 09:00"]},
+        {"repeat": "once", "at": ["2026-12-24 09:00"]},
+    ):
+        line = background.checks_line({"every": 0, **s})
+        back, _ = background.parse_checks(line, tz, now)
+        assert background.checks_line(back) == line
+    assert background.parse_checks("08:00, 18:00", tz, now)[0]["repeat"] == "daily"  # as cards said before
+
+
+async def test_a_once_ends_after_its_check_unless_the_model_moves_it(runner, agent, llm, chat, accounts, config):
+    fe = person(accounts)
+    soon = dt.datetime.now(LONDON) + dt.timedelta(hours=2)
+    llm.call(
+        "create_scheduled_topic",
+        done_when="reminded",
+        waiting_for="Call Sam",
+        prompt="Remind the user to call Sam",
+        repeat="once",
+        at=[soon.strftime("%Y-%m-%d %H:%M")],
+    )
+    llm.answer("I'll remind you.")
+    await agent.inbound(fe, "remind me to call Sam in 2 hours")
+    await approve_next_card(agent, chat, fe)
+    await settle(agent)
+    [entry] = [e for e in topics.all_topics(fe) if e.get("schedule")]
+    n = entry["n"]
+    assert background.schedule_words(entry["schedule"]).startswith("once on ")
+    # It moves its own next check
+    ctx = ToolContext(fe, None, config, TaskState(topic=n))
+    friday = (soon + dt.timedelta(days=3)).replace(hour=10, minute=0, second=0, microsecond=0)
+    moved = await background.topic_next_check({"at": friday.strftime("%Y-%m-%d %H:%M")}, ctx)
+    assert not moved.error and background.schedule_of(fe, n)["next"] == friday.timestamp()
+    assert background.finish(fe, n, "waiting", "not yet", False) == ""
+    assert background.schedule_of(fe, n)["next"] == friday.timestamp()  # still ahead: kept
+    # Its time came and went: once checked, it's over
+    background.change(fe, n, lambda s: {**s, "next": time.time() - 60, "at": ["2020-01-01 09:00"]})
+    assert background.finish(fe, n, "notify", "Call Sam now.", False) == "notify"
+    assert background.schedule_of(fe, n) is None and topics.get(fe, n)["state"] == "done"
+    nothing = await background.topic_next_check({"at": "2030-01-01 09:00"}, ctx)
+    assert nothing.error and "create_scheduled_topic" in nothing.text
+
+
+async def test_the_strip_edit_sets_times_from_its_line(runner, agent, llm, chat, accounts):
+    fe = person(accounts)
+    llm.call("create_scheduled_topic", done_when="never", waiting_for="Prices", prompt="Check x", every_minutes=60)
+    llm.answer("Watching.")
+    await agent.inbound(fe, "watch prices")
+    await approve_next_card(agent, chat, fe)
+    await settle(agent)
+    [entry] = [e for e in topics.all_topics(fe) if e.get("schedule")]
+    n = entry["n"]
+    assert background.edit(fe, n, {"when": "weekly Fri 09:30"}) == ""
+    s = background.schedule_of(fe, n)
+    assert s["repeat"] == "weekly" and s["at"] == ["Fri 09:30"]
+    when = dt.datetime.fromtimestamp(s["next"], LONDON)
+    assert (when.weekday(), when.hour, when.minute) == (4, 9, 30)
+    assert background.edit(fe, n, {"when": "once 2020-01-01 09:00"}) == "2020-01-01 09:00 has passed"
+    assert background.edit(fe, n, {"every": 900}) == ""
+    assert "repeat" not in background.schedule_of(fe, n)

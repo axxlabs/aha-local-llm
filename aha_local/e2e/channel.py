@@ -576,7 +576,7 @@ class Channel:
                 return
         if t == "topic_edit":
             changes = {k: r.msg[k] for k in background.EDITABLE if k in r.msg}
-            for k in ("title", "prompt", "done_when"):
+            for k in ("title", "prompt", "done_when", "when"):
                 if k in changes:
                     changes[k] = clean_text(changes[k], background.MAX_PROMPT) or ""
             if not actions.edit_topic(r.account, n, changes, via="topic"):
