@@ -36,12 +36,12 @@ DOC = "application/vnd.google-apps.document"
 SHEET = "application/vnd.google-apps.spreadsheet"
 SLIDES = "application/vnd.google-apps.presentation"
 FIELDS = (
-    "id,name,mimeType,modifiedTime,modifiedByMeTime,lastModifyingUser(displayName,me),size,parents,shared,"
+    "id,name,mimeType,modifiedTime,modifiedByMeTime,lastModifyingUser(displayName,emailAddress,me),size,parents,shared,"
     "capabilities(canEdit),trashed"
 )
 
 MAX_FOUND = 20
-MAX_SCANNED = 200  # files looked at when only the ones the person changed are kept
+MAX_SCANNED = 200  # files looked at when only the ones someone changed are kept
 MAX_LISTED = 100
 MAX_CONTENT = 50_000  # characters written in one change
 EDITABLE_TEXT = ("text/", "application/json", "application/csv")
@@ -284,12 +284,22 @@ def _time(value: str) -> dt.datetime:
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def _changed_last_by(user: dict, name: str) -> bool:
+    """Whether a file's last change was by this person: a part of their name, or their email."""
+    if user.get("me"):
+        return False
+    email = str(user.get("emailAddress", "")).lower()
+    return name in str(user.get("displayName", "")).lower() or name in (email, email.split("@")[0])
+
+
 async def drive_search(args: dict, ctx: ToolContext) -> ToolResult:
     conns = _conns(ctx, args.get("account", ""))
     if isinstance(conns, ToolResult):
         return conns
     words = " ".join(str(args.get("query", "") or "").split())
-    by_me = bool(args.get("changed_by_me"))
+    by = " ".join(str(args.get("changed_by", "") or "").split())
+    by_me = by.lower() in ("me", "i", "myself")
+    by_other = by.lower() if by and not by_me else ""
     after, before = _day(ctx, args.get("after")), _day(ctx, args.get("before"))
     for bad in (after, before):
         if isinstance(bad, ToolResult):
@@ -305,12 +315,13 @@ async def drive_search(args: dict, ctx: ToolContext) -> ToolResult:
         mime = TYPES[kind]
         q.append(f"mimeType contains '{mime}'" if mime.endswith("/") else f"mimeType = '{mime}'")
     # A file is changed last at or after the person's own last change, so `after` narrows Drive's own query
-    # either way; the person's own dates are kept here, as Drive's query can't filter on them.
+    # either way; the person's own dates, and who changed a file, are kept here: Drive's query can't filter on them.
+    # Drive keeps the person's own last change to each file, but of others only who changed it last.
     if after:
         q.append(f"modifiedTime >= '{after.strftime('%Y-%m-%dT%H:%M:%SZ')}'")
     if before and not by_me:
         q.append(f"modifiedTime < '{before.strftime('%Y-%m-%dT%H:%M:%SZ')}'")
-    query = {"q": " and ".join(q), "fields": f"files({FIELDS})", "pageSize": MAX_SCANNED if by_me else MAX_FOUND}
+    query = {"q": " and ".join(q), "fields": f"files({FIELDS})", "pageSize": MAX_SCANNED if by else MAX_FOUND}
     if not words:  # nothing to match: the latest first (Drive can't sort a text search, it comes by relevance)
         query["orderBy"] = "modifiedByMeTime desc" if by_me else "modifiedTime desc"
     out, failed = [], []
@@ -331,17 +342,20 @@ async def drive_search(args: dict, ctx: ToolContext) -> ToolResult:
                 and (not before or _time(f["modifiedByMeTime"]) < before)
             ]
             found.sort(key=lambda f: f["modifiedByMeTime"], reverse=True)
+        elif by_other:
+            found = [f for f in found if _changed_last_by(f.get("lastModifyingUser") or {}, by_other)]
         names = Names(ctx, conn)
         lines = [await names.line(f) for f in found[:MAX_FOUND]]
         if lines:
             head = f"In {conn['email']}'s Drive:\n" if len(conns) > 1 else ""
             out.append(head + "\n".join(lines))
     lost = f"\n(Couldn't reach {', '.join(failed)}'s Drive.)" if failed else ""
-    what = [f"for “{words}”" if words else "", "changed by you" if by_me else ""]
+    who = "changed by you" if by_me else f"changed last by {by}" if by else ""
+    what = [f"for “{words}”" if words else "", who]
     if args.get("after") or args.get("before"):
         span = [f"from {str(args['after']).strip()}" if args.get("after") else ""]
         span.append(f"to {str(args['before']).strip()}" if args.get("before") else "")
-        what.append(("changed " if not by_me else "") + " ".join(x for x in span if x))
+        what.append(("changed " if not by else "") + " ".join(x for x in span if x))
     what = " ".join(x for x in what if x) or "(the latest changed)"
     if not out:
         return ToolResult(f"No files {what}.{lost}")
@@ -829,7 +843,10 @@ def register(reg: Registry) -> None:
                 [],
                 query=string("Words to find, e.g. 'boiler warranty' or 'council tax 2026'"),
                 type=string("Optional: folder, doc, sheet, slides, pdf or image"),
-                changed_by_me={"type": "boolean", "description": "Only files the user changed themselves"},
+                changed_by=string(
+                    "Optional: 'me' for files the user changed themselves, or someone's name or email for files "
+                    "they changed last"
+                ),
                 after=string("Optional: changed on or after this day, YYYY-MM-DD"),
                 before=string("Optional: changed on or before this day, YYYY-MM-DD"),
                 account=ACCOUNT_ARG,

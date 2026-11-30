@@ -86,7 +86,8 @@ class FakeDrive:
         if f.get("mine"):
             out["modifiedByMeTime"] = f["mine"]
         if f.get("by"):
-            out["lastModifyingUser"] = {"me": True} if f["by"] == "me" else {"displayName": f["by"], "me": False}
+            other = {"displayName": f["by"], "emailAddress": "hb@example.com", "me": False}
+            out["lastModifyingUser"] = {"me": True} if f["by"] == "me" else other
         out |= {"capabilities": {"canEdit": f.get("canEdit", True)}, "trashed": f.get("trashed", False)}
         return out
 
@@ -221,21 +222,29 @@ async def test_search_finds_names_and_text_inside_with_folders(fake, two, config
 async def test_search_for_what_the_person_changed_and_when(fake, two, config):
     fe, _ = two
     ctx = ctx_for(fe, config)
-    mine = await drive.drive_search({"changed_by_me": True}, ctx)
+    mine = await drive.drive_search({"changed_by": "me"}, ctx)
     assert fake.orders[-1] == "modifiedByMeTime desc"
     lines = mine.text.splitlines()[1:]
     assert len(lines) == 2 and "list.txt" in lines[0] and "changed 2026-11-28 by you" in lines[0]
     assert "House notes" in lines[1]  # Haibo changed it last, but the person changed it too
     # By the person's own date: House notes was theirs on 2 November, before the span, though Haibo's change is in it
-    late = await drive.drive_search({"changed_by_me": True, "after": "2026-11-10"}, ctx)
+    late = await drive.drive_search({"changed_by": "me", "after": "2026-11-10"}, ctx)
     assert "list.txt" in late.text and "House notes" not in late.text
     assert "modifiedTime >= '2026-11-10T00:00:00Z'" in fake.queries[-1]  # the household is on UTC in tests
-    early = await drive.drive_search({"changed_by_me": True, "query": "boiler", "before": "2026-11-05"}, ctx)
+    early = await drive.drive_search({"changed_by": "me", "query": "boiler", "before": "2026-11-05"}, ctx)
     assert "House notes" in early.text and fake.orders[-1] == ""  # Drive can't sort a text search
     # Anyone's changes, by date
     span = await drive.drive_search({"after": "2026-11-21", "before": "2026-11-27"}, ctx)
     assert "House notes" in span.text and "list.txt" not in span.text and "Budget" not in span.text
     assert "modifiedTime < '2026-11-28T00:00:00Z'" in fake.queries[-1]  # "before" takes in that whole day
+    # Someone else: the files they changed last
+    theirs = await drive.drive_search({"changed_by": "haibo"}, ctx)
+    assert theirs.text.startswith("Files changed last by haibo") and "House notes" in theirs.text
+    assert "list.txt" not in theirs.text and "Budget" not in theirs.text
+    by_email = await drive.drive_search({"changed_by": "hb@example.com"}, ctx)
+    assert "House notes" in by_email.text
+    nobody = await drive.drive_search({"changed_by": "Felipe"}, ctx)  # the person themselves is "me", not a name
+    assert nobody.text.startswith("No files")
     bad = await drive.drive_search({"after": "last week"}, ctx)
     assert bad.error and "YYYY-MM-DD" in bad.text
 
