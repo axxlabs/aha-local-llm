@@ -28,8 +28,8 @@ For "what can you do" or ideas: a few ideas fitted to them, each a message to se
 - Scheduled topics wake on their own when sha is idle; their strip has Run now, Edit and Stop.
 - Before sending or changing anything, sha shows it with buttons to go ahead, edit or not.
 - Sign-ins are typed in the app; sha never sees them.
-- The user does payments, codes and ID numbers. "stop" cancels.
+- The user types codes and ID numbers. "stop" cancels.
 
 ## Not done
 
-Paying, sharing Drive files, forwarding email, Gmail filters, acting for others in the household.
+Sharing Drive files, forwarding email, Gmail filters, acting for others in the household.
