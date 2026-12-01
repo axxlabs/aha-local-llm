@@ -211,6 +211,13 @@ def disk_encrypted(path: Path) -> bool:
 # ---- commands
 
 
+UPDATES = {  # `sha init --updates` (SPEC §3.9): what the daily timer does on a release install
+    "auto": {"update.auto": True, "update.check": True},
+    "notify": {"update.auto": False, "update.check": True},
+    "off": {"update.auto": False, "update.check": False},
+}
+
+
 def cmd_init(a) -> None:
     if HOME_CONFIG.exists() and not a.force:
         die(f"{HOME_CONFIG} already exists (use --force to replace it).")
@@ -227,7 +234,7 @@ def cmd_init(a) -> None:
             timezone=a.timezone,
             language=language_tag(a.language) if a.language else host_language(),
             models_dir=Path(a.models).expanduser(),
-            settings=settings_toml(),
+            settings=settings_toml(UPDATES[a.updates]),
         )
     )
     HOME_CONFIG.chmod(0o600)
@@ -322,10 +329,9 @@ def install() -> None:
     if not shutil.which("podman"):
         die("Podman is needed: sudo dnf install podman")
     print("Building the agent image…")
-    build = subprocess.run(
-        ["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True, check=False
-    ).stdout.strip()
-    stamp = ["--build-arg", f"SHA_BUILD={build or 'unknown'}"]
+    from . import BUILD, RELEASE_NUMBER
+
+    stamp = ["--build-arg", f"SHA_BUILD={BUILD}", "--build-arg", f"SHA_RELEASE={RELEASE_NUMBER or ''}"]
     subprocess.run(
         ["podman", "build", "-q", "-t", AGENT_IMAGE, *stamp, "-f", str(DEPLOY / "Containerfile"), str(REPO)], check=True
     )
@@ -339,9 +345,49 @@ def install() -> None:
     for name, text in render_units(config).items():
         (QUADLET_DIR / name).write_text(text)
     BROWSER_CONFIG.write_text(render_browser_config(config))
+    install_update_timer()
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     print(f"Installed {len(UNITS)} units in {QUADLET_DIR}. Start with `sha start`.")
     print("To keep sha running when you're logged out: loginctl enable-linger $USER")
+    if UPDATE_TIMER.exists():
+        subprocess.run(["systemctl", "--user", "enable", "--now", "sha-update.timer"], check=False)
+
+
+USER_UNITS = Path.home() / ".config" / "systemd" / "user"
+UPDATE_TIMER = USER_UNITS / "sha-update.timer"
+UPDATE_SERVICE = """\
+[Unit]
+Description=sha: check for and install a new release (SPEC §3.9)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/releases/current/.venv/bin/sha update --timer
+"""
+UPDATE_TIMER_UNIT = """\
+[Unit]
+Description=sha: look for a new release once a day
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=1d
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def install_update_timer() -> None:
+    """Release installs only (SPEC §3.9): a hot-staging checkout is updated by its developer."""
+    from . import RELEASE_NUMBER
+
+    if RELEASE_NUMBER is None:
+        return
+    USER_UNITS.mkdir(parents=True, exist_ok=True)
+    (USER_UNITS / "sha-update.service").write_text(UPDATE_SERVICE)
+    UPDATE_TIMER.write_text(UPDATE_TIMER_UNIT)
 
 
 def cmd_uninstall(a) -> None:
@@ -375,6 +421,10 @@ def cmd_status(a) -> None:
             got = [(k, v) for k in order if (v := cache.get(k))]
             parts = [f"{k} {v['rate']}% {v.get('read_ms', 0) / 1000:.1f}s ({v['calls']})" for k, v in got]
             print("cache    " + " · ".join(parts) + "  (cached share, average prompt reading time, calls; since start)")
+    from .update import status_line
+
+    if line := status_line():
+        print(line)
 
 
 def cmd_logs(a) -> None:
@@ -615,6 +665,127 @@ def cmd_delete(a) -> None:
     print("Deleted.")
 
 
+def services_healthy(seconds: int) -> bool:
+    """Every service active and the tunnel connected within `seconds` (SPEC §3.9 step 6)."""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        active = all(
+            subprocess.run(["systemctl", "--user", "is-active", "-q", f"{s}.service"]).returncode == 0 for s in SERVICES
+        )
+        if active and (HOME_DATA / "agent.sock").exists():
+            try:
+                if admin({"cmd": "status"}, timeout=10)["tunnel"].startswith("connected"):
+                    return True
+            except (OSError, SystemExit, ValueError, KeyError):
+                pass
+        time.sleep(10)
+    return False
+
+
+def install_release(release_dir: Path) -> None:
+    subprocess.run([str(release_dir / ".venv" / "bin" / "sha"), "install"], check=True)
+    systemctl("restart")
+
+
+def cmd_update(a) -> None:
+    from . import update
+
+    config = Config.load(HOME_CONFIG) if HOME_CONFIG.exists() else None
+    if a.timer and config is not None and not config.update_check:
+        return
+    check_only = a.check or (a.timer and config is not None and not config.update_auto)
+    try:
+        update.run(
+            check_only,
+            healthy=services_healthy,
+            idle=lambda: not (HOME_DATA / "agent.sock").exists() or idle_now(180),
+            install_and_restart=install_release,
+            stop=lambda: systemctl("stop"),
+            data=HOME_DATA,
+        )
+    except update.UpdateError as e:
+        if a.timer:
+            update.write_state(error=str(e))
+        die(f"sha update: {e}")
+
+
+def preflight_checks(models: Path) -> list[tuple[str, bool, str]]:
+    """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix."""
+    out: list[tuple[str, bool, str]] = []
+    version = subprocess.run(["systemctl", "--version"], capture_output=True, text=True).stdout.split()
+    systemd = int(version[1]) if len(version) > 1 and version[1].isdigit() else 0
+    out.append((f"systemd 256 or later, found {systemd or 'none'}", systemd >= 256, "a newer Linux distribution"))
+    rootless = (
+        subprocess.run(["podman", "info", "--format", "{{.Host.Security.Rootless}}"], capture_output=True, text=True)
+        if shutil.which("podman")
+        else None
+    )
+    out.append(
+        (
+            "rootless Podman",
+            bool(rootless and rootless.stdout.strip() == "true"),
+            "sudo dnf install podman  (Debian/Ubuntu: sudo apt install podman)",
+        )
+    )
+    vram = 0
+    if shutil.which("nvidia-smi"):
+        q = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True
+        )
+        vram = max((int(x) for x in q.stdout.split() if x.isdigit()), default=0)
+    out.append(
+        (
+            f"NVIDIA GPU with 16 GB, found {round(vram / 1024)} GB",
+            vram >= 15 * 1024,
+            "an NVIDIA GPU with 16 GB of memory and its driver (nvidia-smi)",
+        )
+    )
+    cdi = (
+        subprocess.run(["nvidia-ctk", "cdi", "list"], capture_output=True, text=True)
+        if shutil.which("nvidia-ctk")
+        else None
+    )
+    out.append(
+        (
+            "GPU for containers (CDI)",
+            bool(cdi and "nvidia.com/gpu=all" in cdi.stdout),
+            "install the NVIDIA Container Toolkit, then sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
+        )
+    )
+    ram = 0
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                ram = int(line.split()[1]) // (1024 * 1024)
+    except OSError:
+        pass
+    out.append((f"32 GB of RAM, found {ram} GB", ram >= 30, "a computer with 32 GB of RAM"))
+    where = models
+    while not where.exists() and where != where.parent:
+        where = where.parent
+    free = shutil.disk_usage(where).free // 1024**3
+    out.append((f"30 GB free for the models in {where}, found {free} GB", free >= 30, "free some space, or --models"))
+    for tool, fix in (
+        ("uv", "https://docs.astral.sh/uv/ (Fedora: sudo dnf install uv)"),
+        ("ssh-keygen", "sudo dnf install openssh  (checks the release signature)"),
+        ("setfacl", "sudo dnf install acl  (shares folders with sha)"),
+        ("git", "sudo dnf install git"),
+        ("curl", "sudo dnf install curl"),
+    ):
+        out.append((tool, bool(shutil.which(tool)), fix))
+    return out
+
+
+def cmd_preflight(a) -> None:
+    checks = preflight_checks(Path(a.models).expanduser())
+    for label, ok, fix in checks:
+        print(f"{'ok  ' if ok else 'FAIL'} {label}" + (f"\n     {fix}" if not ok else ""))
+    tpm = subprocess.run(["systemd-analyze", "has-tpm2", "-q"], capture_output=True).returncode == 0
+    hint = "" if tpm else "\n     without one, the data key is sealed to the disk only"
+    print(f"{'ok  ' if tpm else 'warn'} TPM{hint}")
+    raise SystemExit(0 if all(ok for _, ok, _ in checks) else 1)
+
+
 def cmd_doctor(a) -> None:
     checks = []
 
@@ -717,6 +888,12 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--language", help="the browser's language, e.g. en-GB (default: this computer's)")
     s.add_argument("--models", default="~/sha-models")
     s.add_argument("--app", default="https://app.sha.axxlabs.ai", help="where pairing links open the sha app")
+    s.add_argument(
+        "--updates",
+        choices=list(UPDATES),
+        default="auto",
+        help="release installs: install new releases when idle (auto), only say one is out (notify), or never ask",
+    )
     s.add_argument("--force", action="store_true")
     s.set_defaults(fn=cmd_init)
     inst = sub.add_parser("install", help="build the agent and install the systemd units")
@@ -764,6 +941,13 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("account")
     s.add_argument("file", nargs="?")
     s.set_defaults(fn=cmd_memory)
+    s = sub.add_parser("preflight", help="check this computer before installing sha")
+    s.add_argument("--models", default="~/sha-models", help="where the model files will go")
+    s.set_defaults(fn=cmd_preflight)
+    s = sub.add_parser("update", help="install the newest release (release installs)")
+    s.add_argument("--check", action="store_true", help="only say whether a newer release exists")
+    s.add_argument("--timer", action="store_true", help=argparse.SUPPRESS)  # from sha-update.timer
+    s.set_defaults(fn=cmd_update)
     s = sub.add_parser("doctor", help="check the setup")
     s.set_defaults(fn=cmd_doctor)
     s = sub.add_parser(

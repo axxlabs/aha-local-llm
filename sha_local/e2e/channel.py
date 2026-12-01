@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import __version__, actions, diagnostics, messages, reports, search, titles, topics
+from .. import RELEASE_NUMBER, __version__, actions, diagnostics, messages, reports, search, titles, topics
 from ..accounts import TASK, Account, Accounts, Device
 from ..certs import needs_renewal
 from ..items import Image
@@ -508,6 +508,7 @@ class Channel:
                 "topics": known,
                 "waiting": waits,
                 **({"more": True} if more else {}),
+                **({"release": RELEASE_NUMBER} if RELEASE_NUMBER is not None else {}),  # SPEC §10.2
             }
         )
 

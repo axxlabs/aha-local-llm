@@ -21,13 +21,15 @@ which carries encrypted messages it can't read and keeps nothing. Website: https
 
 ## Install with a coding agent (easiest)
 
-Open Claude Code (or another coding agent) on the computer that will run sha and say:
+Open Claude Code (or another coding agent that can run commands) on the computer that will run sha and say:
 
-> Install sha for me from https://github.com/axxlabs/sha-local-llm. Follow its AGENTS.md, section "Setting up sha for a user".
+> Install sha for me by following https://axxlabs.ai/sha/install.md
 
-It checks your machine, asks you a few questions (which gateway, your household's name and timezone), downloads the
-model and sets everything up. It suggests the hosted sha gateway ($5/month per user); you can host your own
-instead.
+It gets the newest release and checks its signature, checks your machine, asks you a few questions (which
+gateway, your household's name and timezone, automatic updates), downloads the model and sets everything up.
+sha runs as its own `sha` user, so nothing else running under your login can read its data, and it updates
+itself to new releases when nobody's using it (`sha update` does it now). It suggests the hosted sha gateway
+($5/month per user); you can host your own instead.
 
 ## What you need
 

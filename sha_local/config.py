@@ -55,6 +55,8 @@ SETTINGS = (
     ),
     Setting("agent", "history_sync_days", 30, "the most a device may cache or re-sync", "history_sync_days"),
     Setting("agent", "push_preview", False, "true: notifications show the first line of the reply", "push_preview"),
+    Setting("update", "auto", True, "release installs: install a new release by itself when idle", "update_auto"),
+    Setting("update", "check", True, "release installs: ask GitHub once a day for a new release", "update_check"),
 )
 
 
@@ -62,12 +64,17 @@ def _toml(value: bool | int | float) -> str:
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
 
 
-def settings_toml() -> str:
-    """The [agent] and [browser] sections of a new config.toml, from SETTINGS."""
+def settings_toml(chosen: dict[str, bool | int | float] | None = None) -> str:
+    """The settings sections of a new config.toml, from SETTINGS; `chosen` ("section.key") replaces defaults."""
+    chosen = chosen or {}
     out = []
     for section in dict.fromkeys(s.section for s in SETTINGS):
         out.append(f"[{section}]")
-        out += [f"{s.key} = {_toml(s.default)}  # {s.note}" for s in SETTINGS if s.section == section]
+        out += [
+            f"{s.key} = {_toml(chosen.get(f'{s.section}.{s.key}', s.default))}  # {s.note}"
+            for s in SETTINGS
+            if s.section == section
+        ]
         out.append("")
     return "\n".join(out)
 
@@ -112,6 +119,8 @@ class Config:
     device_url: str = ""  # the gateway's device endpoint, for the pairing link; derived from gateway_url if empty
     history_sync_days: int = _default("history_sync_days")
     push_preview: bool = _default("push_preview")
+    update_auto: bool = _default("update_auto")
+    update_check: bool = _default("update_check")
     # Service addresses (inside the containers' networks; overridable for development and tests).
     data_dir: Path = field(default_factory=lambda: Path(os.environ.get("SHA_DATA_DIR", "/data")))
     llm_url: str = field(default_factory=lambda: os.environ.get("SHA_LLM_URL", "http://sha-llm:8081/v1"))

@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 import trafilatura
 
-from .. import RELEASE
+from .. import RELEASE_NUMBER
 from ..approvals import Field
 from ..policy.gate import Action, explain
 from ..policy.urls import check_url, resolves_publicly
@@ -21,7 +21,7 @@ MAX_PAGE_CHARS = 12_000
 MAX_REDIRECTS = 5
 # Say what we are (SPEC §3.4): a client that claims to be Chrome without Chrome's TLS handshake is what bot
 # protection looks for, and gets refused where an honest one is let in.
-USER_AGENT = f"Sha/{RELEASE} (+https://github.com/axxlabs/sha-local-llm)"
+USER_AGENT = f"Sha/{RELEASE_NUMBER or 'hot-staging'} (+https://github.com/axxlabs/sha-local-llm)"
 HEADERS = {
     "User-Agent": USER_AGENT,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",

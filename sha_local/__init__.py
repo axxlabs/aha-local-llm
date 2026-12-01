@@ -6,15 +6,32 @@ import os
 import subprocess
 from pathlib import Path
 
-# SPEC §10.2: everything is "hot-staging" for now, named by the commit it was built from. Once releases start,
-# RELEASE becomes an incremental release number.
-RELEASE = "hot-staging"
+# SPEC §10.2: a release build is `release N (<commit>)`; anything built from main is `hot-staging (<commit>)`.
+# A release's source archive carries a RELEASE file ("N <commit>"); its image gets SHA_RELEASE and SHA_BUILD.
+SOURCE = Path(__file__).resolve().parents[1]
+
+
+def _release_file() -> tuple[int | None, str]:
+    try:
+        number, _, commit = (SOURCE / "RELEASE").read_text().strip().partition(" ")
+        return int(number), commit.strip()
+    except (OSError, ValueError):
+        return None, ""
+
+
+def _release() -> int | None:
+    value = os.environ.get("SHA_RELEASE", "").strip()
+    if value.isdigit():
+        return int(value)
+    return _release_file()[0]
 
 
 def _build() -> str:
-    """The commit: from the image build (SHA_BUILD), or the source checkout when run from one."""
+    """The commit: from the image build (SHA_BUILD), the release archive, or the source checkout."""
     if build := os.environ.get("SHA_BUILD", "").strip():
         return build[:12]
+    if commit := _release_file()[1]:
+        return commit[:12]
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],
@@ -28,5 +45,7 @@ def _build() -> str:
         return "unknown"
 
 
+RELEASE_NUMBER: int | None = _release()  # None: hot-staging
+RELEASE = f"release {RELEASE_NUMBER}" if RELEASE_NUMBER is not None else "hot-staging"
 BUILD = _build()
 __version__ = f"{RELEASE} ({BUILD})"

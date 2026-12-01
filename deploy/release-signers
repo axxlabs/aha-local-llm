@@ -1,0 +1,4 @@
+# The key that signs sha releases (SPEC §10.2), as an OpenSSH allowed_signers line:
+#   release@axxlabs.ai namespaces="sha-release" ssh-ed25519 AAAA…
+# `sha update` checks every new release's manifest against this file in the release that's running.
+# No release key yet: there are no releases.

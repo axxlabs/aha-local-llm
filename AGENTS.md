@@ -56,42 +56,55 @@ Running it for real on one machine: see README.md, "Development".
 
 This repo is meant to be installed on the user's own computer by a coding agent working with them. If that's
 your job, follow these steps in order. Run each command, read its output and fix what it reports before going
-on. Use `uv run sha …` from this folder, or `uv tool install --editable .` for a plain `sha`.
+on. People usually arrive from https://axxlabs.ai/sha/install.md, which gets and verifies the newest release
+first; if you came straight here, do that page's steps 1–3 before these.
+
+A **release install** runs as its own system user, `sha`, so nothing else running under the person's login can
+read sha's data (SPEC §3.6). `/usr/local/bin/sha` runs each command as `sha` through `sudo`, so the person
+types their password for it. Commands that need `sudo` for anything else are shown to the person to run
+themselves; never run `sudo` with a password you were given.
 
 Ask the user, don't guess:
-- which gateway. **Suggest the hosted sha gateway first:** `wss://gateway.sha.axxlabs.ai/v1/tunnel`,
-  $5/month per user (per person paired), no server to run. It carries end-to-end encrypted messages it can't
-  read and keeps none of them. The alternative is hosting their own gateway (see sha-gateway's README: a small
-  server, a domain and TLS) and serving the app (sha-app). Let the user choose;
+- which gateway and app. **Suggest the hosted ones first** (the defaults of `sha init`): $5/month per user (per
+  person paired), no server to run. The gateway carries end-to-end encrypted messages it can't read and keeps
+  none of them. The alternative is hosting both (sha-gateway's README: a small server, a domain and TLS; and
+  sha-app). Let the user choose;
 - the household's name and timezone;
-- where the ~23 GB of model files may go, if not `~/sha-models`.
+- where the ~23 GB of model files may go, if not in sha's own folder (`/var/lib/sha/sha-models`), and whether
+  they're already downloaded somewhere;
+- updates: install new releases by themselves when nobody is using sha (`auto`, suggested), only say one is
+  out (`notify`), or `off`.
 
 Steps:
-0. **Get the code.** `git clone https://github.com/axxlabs/sha-local-llm ~/sha-local-llm` (or where the
-   user prefers), then work from that folder. It needs `uv` (https://docs.astral.sh/uv/); if it's missing,
-   show the user the install command and ask before running it.
-1. **Check the machine.** Linux with systemd, rootless Podman, an NVIDIA GPU with 16 GB of VRAM, the
-   NVIDIA driver and Container Toolkit (CDI), 32 GB RAM, ~30 GB of free disk. `nvidia-smi`,
-   `podman info`, `nvidia-ctk cdi list` (must list `nvidia.com/gpu=all`). Installing system packages or
-   generating the CDI spec needs `sudo`: show the user the command (e.g.
-   `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`) and let them run it.
-2. **Configure.** `sha init --gateway <url> --name <household> --timezone <tz> [--language <tag>]
-   [--models <dir>]`. `--language` is the browser's language (what sites see); it defaults to this computer's
-   own, so ask only if the household uses another. It prints the gateway key's fingerprint: show it to the user and have them compare it
-   with the one the gateway operator publishes (for the hosted gateway: on the sha website). Don't confirm it yourself. A mismatch means stop.
+1. **Check the machine.** `uv run sha preflight` from the release folder. Every line must be `ok`; each `FAIL`
+   says what to install. Installing packages or generating the GPU's CDI spec needs `sudo`: show the person the
+   command and let them run it.
+2. **Make the `sha` user.** Show the person this command, from the release folder:
+   `sudo deploy/setup-sha-user.sh`, with `--share <folder>` if the models are kept in a folder of theirs (sha
+   gets read-only access to it). It prints what it did.
+3. **Configure.** `sha init --name <household> --timezone <tz> --updates <auto|notify|off> [--language <tag>]
+   [--gateway <url> --app <url>]`. `--language` is the browser's language (what sites see); it defaults to
+   this computer's own, so ask only if the household uses another. It prints the gateway key's fingerprint:
+   show it to the user and have them compare it with the one the gateway operator publishes (for the hosted
+   gateway: on the sha website). Don't confirm it yourself. A mismatch means stop.
    It also creates the data key and prints a **recovery code** once. Tell the user to write it down or put it
    in their password manager now. Don't copy it anywhere yourself, don't repeat it in chat, and don't run
-   `sha recovery-key --show`. An existing install gets its key, and its code, at `sha install`.
-3. **Models.** `sha models download` (~23 GB; tell the user it takes a while).
-4. **Install and start.** `sha install`, then `sha start`. `sha doctor` must show every line `ok`;
-   `sha status` must show the four services `active` and the tunnel `connected`.
-5. **Pair each person's devices.** `sha pair <name>` (e.g. `sha pair Ana`) shows a QR code; the person scans
+   `sha recovery-key --show`. With models kept elsewhere, add `--models <folder>`.
+4. **Models.** `sha models download` (~23 GB; tell the user it takes a while).
+5. **Install and start.** `sha install`, then `sha start`. `sha doctor` must show every line `ok`;
+   `sha status` must show the services `active` and the tunnel `connected`.
+6. **Pair each person's devices.** `sha pair <name>` (e.g. `sha pair Ana`) shows a QR code; the person scans
    it with their phone (or opens the link on their laptop) and taps "Pair". Each person is their own account
    with their own memories; run it again with the same name for each extra device. The link holds the pairing
    secret: show it only to that person, never paste it anywhere else.
-6. **Optional: email.** Ask whether anyone wants sha to use their Gmail. If so, follow "Connecting email"
+7. **Optional: email.** Ask whether anyone wants sha to use their Gmail. If so, follow "Connecting email"
    below; if not, skip it.
-7. **Optional.** `loginctl enable-linger $USER` keeps sha running when the user is logged out (ask first).
+
+Updates then come by themselves (SPEC §3.9): `sha status` shows the last check, and `sha update` updates now.
+
+**Development (hot-staging)** is different: a source checkout (`git clone`), run with `uv run sha …` under the
+developer's own login, updated by pulling and `sha install --when-idle`; `loginctl enable-linger $USER` keeps
+it running when they're logged out. Don't set that up for someone who just wants to use sha.
 
 While setting up, never read, print or send the user's email, memories or chats, never press Approve on
 their behalf, and don't change the sandboxing in `deploy/quadlet/` to make something work: fix the cause.
