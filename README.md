@@ -103,7 +103,7 @@ Setting it up takes about 15 minutes, once per household, on the computer:
      `https://www.googleapis.com/auth/calendar.events`,
      `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/drive`;
    - **Clients**: create a client of type **Desktop app** and download its JSON file.
-2. `sha mail setup --client ~/Downloads/client_secret_….json` (it's stored encrypted; delete the download).
+2. `sha mail setup --client ~/Downloads/client_secret_….json` (it's stored encrypted; delete the download), or `sha mail setup --axxlabs` to use Axxlabs' Google app instead (see AGENTS.md, "Connecting email").
 3. For each person: `sha mail connect <person>`. They open the link it prints and sign in with Google; past
    "Google hasn't verified this app" (Advanced → Go to sha), they tick every permission (mail, calendar and Drive). Someone connected before Drive existed runs
    `sha mail connect <person>` again to add it (after turning on the three new APIs above). On a phone, the last
