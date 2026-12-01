@@ -1,27 +1,36 @@
 # Models
 
-sha runs one model at a time, chosen for the whole household in the app's **Settings → Model** (SPEC §3.2).
-Each choice is a preset of `deploy/models.ini`, and `sha models` downloads them all:
+sha runs one model, shown in the app's **Settings → Model** (SPEC §3.2):
 
-| Choice | File | Notes |
+| Model | Files | Why |
 |---|---|---|
-| **Qwen3.6 35B** (default) | `Qwen3.6-35B-A3B-UD-Q4_K_XL` (22 GB) + vision 0.9 GB | Best answers; on a 16 GB card part of it runs from RAM |
-| Qwen3.5 9B | `Qwen3.5-9B-UD-Q6_K_XL` (8.8 GB) + vision 0.9 GB | Fits on the card: ~6,000 tok/s prompt, ~83 tok/s generation |
-| Qwen3.6 35B, 3-bit | `Qwen3.6-35B-A3B-UD-IQ3_XXS` (13.2 GB) + the same vision file | Being tried |
-| Gemma 4 26B | `gemma-4-26B-A4B-it-qat-UD-Q4_K_XL` (14.2 GB) + vision 1.2 GB | Tried 2026-11-29: answers were poor; Apache-2.0, 4B active |
-| Gemma 4 12B | `gemma-4-12B-it-qat-UD-Q4_K_XL` (6.7 GB) + vision 0.2 GB | Being tried; Apache-2.0 |
-| Qwen3.8 27B | `Qwen3.8-27B-UD-IQ3_S` (12.0 GB) + vision 0.9 GB | Being tried; Apache-2.0, dense; 64k context so it all fits on the card |
-| Qwen3.8 Flash Next | `Qwen3.8-Flash-Next-UD-IQ4_XS/` (95 GB, four parts) + vision 0.9 GB | Not in `sha models`: download by hand; ~6 tok/s here |
+| **Qwen3.6 35B** | `Qwen3.6-35B-A3B-UD-Q4_K_XL` (22 GB) + vision `mmproj-F16` (0.9 GB) | The best model for a 16 GB graphics card: fast (3B active), sees images, good tool calling; the experts that don't fit stay in RAM |
+
+`sha models download` gets both files. Models for 8, 12 and 24 GB cards will come later, each the best for its
+card; then Settings → Model offers them.
 
 Measured on the reference host (RTX 5080 16 GB, 125 GB RAM, Ryzen 7 5700X3D), llama.cpp with `--fit on` and a
-128k context:
+128k context: ~80 tok/s generation, ~590 tok/s prompt processing. Qwen overthinks unless `reasoning-budget` is
+capped (1024).
 
-| Model | Licence | Size | Generation | Notes |
-|---|---|---|---|---|
-| **Qwen3.6-35B-A3B** (default) | Apache-2.0 | 22 GB + 0.9 GB vision | ~80 tok/s | Fast, sees images, good tool calling; overthinks unless `reasoning-budget` is capped (1024) |
-| gpt-oss-120b | Apache-2.0 | 63 GB | ~22 tok/s | Text only; strong reasoning; `reasoning-effort low` keeps answers quick |
-| Qwen3.8-Flash-Next (UD-IQ4_XS) | Qwen Community 1.0 | 95 GB + 0.9 GB vision | ~6 tok/s | Vision and computer-use benchmarks, but too slow here for browsing; licence restricts model-as-a-service and "AI work assistant" businesses |
+## Tried and removed (2026-12-01)
 
-To add a choice, add a section to `deploy/models.ini` (see llama.cpp's router presets) and an entry with the
-same name to `MODELS` in `sha_local/models.py`, then `sha install && sha restart`. Keep a vision projector
-(`mmproj`) for browsing: approvals and pages are read from screenshots.
+What was learnt, for choosing the models for other cards:
+
+| Model | Size | What we saw |
+|---|---|---|
+| Qwen3.5 9B (`UD-Q6_K_XL`) | 8.8 GB + 0.9 GB vision | Fits on a 16 GB card: ~6,000 tok/s prompt, ~83 tok/s generation; less careful on long tasks. A candidate for 12 GB cards |
+| Qwen3.6 35B at 3 bits (`UD-IQ3_XXS`) | 13.2 GB | Nearly all on the card, so faster, but less careful: it needed its own prompt (never write an address itself; every reply calls tools or answers; check a send before saying it's done) |
+| Gemma 4 26B-A4B (`it-qat-UD-Q4_K_XL`) | 14.2 GB + 1.2 GB vision | Answers were poor (2026-11-29); Apache-2.0, 4B active |
+| Gemma 4 12B (`it-qat-UD-Q4_K_XL`) | 6.7 GB + 0.2 GB vision | Apache-2.0; a candidate for 8 GB cards |
+| Qwen3.8 27B (`UD-IQ3_S`) | 12.0 GB + 0.9 GB vision | Dense (all 27B per token): fast only when all of it is on the card, so 3 bits, an 8-bit KV cache and a 64k context |
+| Qwen3.8 Flash Next (`UD-IQ4_XS`) | 95 GB + 0.9 GB vision | Vision and computer-use benchmarks, but ~6 tok/s on a 16 GB card; its licence (Qwen Community 1.0) restricts model-as-a-service and "AI work assistant" businesses |
+| gpt-oss-120b (`MXFP4`) | 63 GB | ~22 tok/s, text only (no screenshots); strong reasoning |
+
+## Adding a model
+
+Add a section to `deploy/models.ini` (llama.cpp's router presets; a smaller card may need a shorter context
+`c`, or an 8-bit KV cache), an entry with the same name in `MODELS` in `sha_local/models.py` (its note says which
+card it's best for), its files in `MODEL_FILES` in `sha_local/cli.py`, and, if it needs one, a prompt file
+`sha_local/prompts/models/<name>.md`. Then `sha install && sha restart`. Keep a vision projector (`mmproj`):
+approvals and pages are read from screenshots.

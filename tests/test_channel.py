@@ -347,12 +347,13 @@ class FakeModelServer:
         return httpx.Response(200, json={"data": [{"id": i} for i in self.ids]})
 
 
-async def test_settings_choose_the_households_model(tmp_path):
-    """Settings → Model (SPEC §3.2): offered when the model server lists it, kept, and loaded at once."""
-    from sha_local.models import ModelChoice
+async def test_settings_show_the_households_model(tmp_path):
+    """Settings → Model (SPEC §3.2): the one model and why; one not offered is refused, and a saved choice that's
+    gone falls back to the default."""
+    from sha_local.models import FILE, ModelChoice
 
     rig = Rig(tmp_path)
-    llm = FakeModelServer(["qwen3.6-35b", "qwen3.5-9b"])
+    llm = FakeModelServer(["qwen3.6-35b"])
     rig.channel.models = ModelChoice(rig.accounts.vault, tmp_path / "data", llm, "qwen3.6-35b")
     _, phone = await rig.pair()
     await phone.send({"t": "hello", "name": "P"})
@@ -360,21 +361,17 @@ async def test_settings_choose_the_households_model(tmp_path):
     await phone.send({"t": "model_request"})
     listing = phone.inbox()[0]
     assert listing["current"] == "qwen3.6-35b"
-    ready = {m["id"]: m["ready"] for m in listing["choices"]}
-    assert ready["qwen3.6-35b"] and ready["qwen3.5-9b"] and not ready["gemma-4-12b"]  # only what the server lists
-    await phone.send({"t": "model_set", "model": "qwen3.5-9b"})
-    await asyncio.sleep(0)
-    assert phone.inbox()[0]["current"] == "qwen3.5-9b"
-    assert llm.model == "qwen3.5-9b" and rig.agent.warmed == 1
-    again = ModelChoice(rig.accounts.vault, tmp_path / "data", FakeModelServer([]), "qwen3.6-35b")
-    assert again.current == "qwen3.5-9b"  # kept across restarts
-    await phone.send({"t": "model_set", "model": "gpt-9"})  # not one of ours
+    assert listing["choices"] == [
+        {"id": "qwen3.6-35b", "name": "Qwen3.6 35B", "note": "The best model for a 16 GB graphics card.", "ready": True}
+    ]
+    await phone.send({"t": "model_set", "model": "qwen3.5-9b"})  # removed (2026-12-01)
     assert phone.inbox() == [{"t": "error", "code": "bad_model"}]
-    llm.ids = ["qwen3.6-35b"]  # its files aren't there: the model server doesn't list it
     await phone.send({"t": "model_set", "model": "qwen3.6-35b"})
-    await phone.send({"t": "model_set", "model": "qwen3.5-9b"})
-    out = phone.inbox()
-    assert out[0]["current"] == "qwen3.6-35b" and out[1] == {"t": "error", "code": "bad_model"}
+    await asyncio.sleep(0)
+    assert phone.inbox()[0]["current"] == "qwen3.6-35b"
+    rig.accounts.vault.write_json(tmp_path / "data" / FILE, {"model": "gemma-4-12b"})  # chosen before the removal
+    again = ModelChoice(rig.accounts.vault, tmp_path / "data", FakeModelServer([]), "qwen3.6-35b")
+    assert again.current == "qwen3.6-35b"
 
 
 async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memories(tmp_path):

@@ -11,8 +11,6 @@ from sha_local.tools.registry import Registry, TaskState, Tool, ToolContext, Too
 
 from .conftest import person, say, settle
 
-THREE_BIT = "qwen3.6-35b-3bit"
-
 
 def test_every_skill_parses_and_is_listed_in_the_base_prompt():
     found = skills.all_skills()
@@ -24,22 +22,36 @@ def test_every_skill_parses_and_is_listed_in_the_base_prompt():
     assert found["whatsapp"].sites == ("web.whatsapp.com",) and found["browser"].tools == "browser_"
 
 
-def test_the_model_file_loads_only_for_its_model(accounts):
-    base, own = context.system_prompt("qwen3.6-35b"), context.system_prompt(THREE_BIT)
-    assert (
-        own.startswith(base)
-        and "A reply without one ends the task" in own
-        and "DD/MM/YYYY" not in own
-        and "Never build a URL from memory" in own
-    )
-    assert "DD/MM/YYYY" not in base and "Never build a URL from memory" not in base
-    a = context.build(
-        person(accounts), [], "Europe/London", "Home", 131072, now=dt.datetime(2026, 11, 20), model=THREE_BIT
-    )
-    b = context.build(
-        accounts.create("Ana"), [], "Europe/London", "Home", 131072, now=dt.datetime(2026, 11, 21), model=THREE_BIT
-    )
-    assert a[0] == b[0] and "2026" not in a[0]["content"]
+def test_the_model_file_loads_only_for_its_model(accounts, tmp_path, monkeypatch):
+    """prompts/models/<id>.md (SPEC §3.5): added after the base prompt for that model only. None ships today, so a
+    stand-in shows the rule."""
+    import shutil
+
+    prompts = tmp_path / "prompts"
+    shutil.copytree(context.PROMPTS, prompts)
+    (prompts / "models").mkdir(exist_ok=True)
+    (prompts / "models" / "small-model.md").write_text("Copy codes and references exactly.")
+    monkeypatch.setattr(context, "PROMPTS", prompts)
+    context.system_prompt.cache_clear()
+    try:
+        base, own = context.system_prompt("qwen3.6-35b"), context.system_prompt("small-model")
+        assert own.startswith(base) and own.endswith("Copy codes and references exactly.")
+        assert "Copy codes" not in base
+        a = context.build(
+            person(accounts), [], "Europe/London", "Home", 131072, now=dt.datetime(2026, 11, 20), model="small-model"
+        )
+        b = context.build(
+            accounts.create("Ana"),
+            [],
+            "Europe/London",
+            "Home",
+            131072,
+            now=dt.datetime(2026, 11, 21),
+            model="small-model",
+        )
+        assert a[0] == b[0] and "2026" not in a[0]["content"]
+    finally:
+        context.system_prompt.cache_clear()
 
 
 async def test_skill_read_returns_the_body_and_names_the_others():
