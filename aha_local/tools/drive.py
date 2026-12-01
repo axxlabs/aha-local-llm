@@ -196,11 +196,11 @@ class Names:
         parts.append(kind_of(file.get("mimeType", "")))
         if file.get("modifiedTime"):
             who = file.get("lastModifyingUser") or {}
-            by = " by you" if who.get("me") else f" by {who['displayName']}" if who.get("displayName") else ""
+            by = " by the user" if who.get("me") else f" by {who['displayName']}" if who.get("displayName") else ""
             parts.append(f"changed {file['modifiedTime'][:10]}{by}")
             mine = file.get("modifiedByMeTime", "")
             if mine and not who.get("me") and mine[:10] != file["modifiedTime"][:10]:
-                parts.append(f"you changed it {mine[:10]}")
+                parts.append(f"the user changed it {mine[:10]}")
         if file.get("parents"):
             parts.append(f"in “{await self.of(file['parents'][0])}”")
         if file.get("shared"):
@@ -353,7 +353,7 @@ async def drive_search(args: dict, ctx: ToolContext) -> ToolResult:
             head = f"In {conn['email']}'s Drive:\n" if len(conns) > 1 else ""
             out.append(head + "\n".join(lines))
     lost = f"\n(Couldn't reach {', '.join(failed)}'s Drive.)" if failed else ""
-    who = "changed by you" if by_me else f"changed last by {by}" if by else ""
+    who = "changed by the user" if by_me else f"changed last by {by}" if by else ""
     what = [f"for “{words}”" if words else "", who]
     if args.get("after") or args.get("before"):
         span = [f"from {str(args['after']).strip()}" if args.get("after") else ""]

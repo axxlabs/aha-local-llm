@@ -285,12 +285,12 @@ META = re.compile(r"^\[(?P<when>[^\]]+)\]\s*(?P<who>.*?):\s*$")
 
 
 def message_line(m: dict) -> str:
-    """One message for the model: when, who (the person's own as "You"), what; media by kind, never opened."""
+    """One message for the model: when, who (the person's own as "The user"), what; media by kind, never opened."""
     if m.get("divider"):
         return f"— {chats.clean(m['divider'])} —"
     meta = META.match(str(m.get("meta") or ""))
     when = meta["when"].strip() if meta else str(m.get("time") or "")
-    who = "You" if m.get("mine") else (chats.clean(meta["who"]) if meta else "them")
+    who = "The user" if m.get("mine") else (chats.clean(meta["who"]) if meta else "them")
     text = " ".join(str(m.get("text") or "").split("\n")).strip()
     media = f"[{m['media']}]" if m.get("media") else ""
     body = " ".join(p for p in (media, text) if p) or "[a message with no text]"
@@ -390,7 +390,7 @@ TOOLS = (
     Tool(
         "whatsapp_read",
         "Read a WhatsApp chat of the user's (WhatsApp Web in their browser): opens the chat by its name and gives its "
-        "latest messages, oldest first, with date, time and sender (the user's own as You). Media aren't opened.",
+        "latest messages, oldest first, with date, time and sender (the user's own as The user). Media aren't opened.",
         params(
             ["chat"],
             chat=string("The chat's name as WhatsApp shows it, e.g. 'Natalia Lavratti' or a group's name"),

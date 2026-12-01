@@ -207,7 +207,7 @@ async def test_search_finds_names_and_text_inside_with_folders(fake, two, config
     fe, _ = two
     found = await drive.drive_search({"query": "boiler"}, ctx_for(fe, config))
     assert (
-        "[docNotes001] House notes · Google Doc · changed 2026-11-25 by Haibo · you changed it 2026-11-02 · "
+        "[docNotes001] House notes · Google Doc · changed 2026-11-25 by Haibo · the user changed it 2026-11-02 · "
         "in “My Drive” · shared"
     ) in found.text
     bill = await drive.drive_search({"query": "amount due"}, ctx_for(fe, config))
@@ -225,7 +225,7 @@ async def test_search_for_what_the_person_changed_and_when(fake, two, config):
     mine = await drive.drive_search({"changed_by": "me"}, ctx)
     assert fake.orders[-1] == "modifiedByMeTime desc"
     lines = mine.text.splitlines()[1:]
-    assert len(lines) == 2 and "list.txt" in lines[0] and "changed 2026-11-28 by you" in lines[0]
+    assert len(lines) == 2 and "list.txt" in lines[0] and "changed 2026-11-28 by the user" in lines[0]
     assert "House notes" in lines[1]  # Haibo changed it last, but the person changed it too
     # By the person's own date: House notes was theirs on 2 November, before the span, though Haibo's change is in it
     late = await drive.drive_search({"changed_by": "me", "after": "2026-11-10"}, ctx)

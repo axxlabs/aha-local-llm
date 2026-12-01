@@ -91,7 +91,7 @@ async def test_reading_opens_whatsapp_finds_the_chat_and_gives_its_latest_messag
         "WhatsApp chat “Natalia Lavratti”, its latest 3 messages, oldest first:",
         "— TODAY —",
         "[14:06, 27/11/2026] Natalia Lavratti: Ok",
-        "[20:35, 26/11/2026] You: Still on for Sunday?",  # the person's own
+        "[20:35, 26/11/2026] The user: Still on for Sunday?",  # the person's own
         "[09:00, 29/11/2026] Natalia Lavratti: [photo]",  # never opened
         "Earlier messages weren't checked.",
     ]
