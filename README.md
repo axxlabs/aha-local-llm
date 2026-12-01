@@ -16,8 +16,9 @@ human?", you tap the check on a card. It reads and writes your Gmail, reads phot
 and remembers what you approve. Each person in the household has their own account, memories, browser and mail.
 
 This repo is the part that runs on your computer. Messages reach it through an
-[sha gateway](https://github.com/axxlabs/sha-gateway) (self-hosted, or the hosted one for $5/month per user),
-which carries encrypted messages it can't read and keeps nothing. Website: https://axxlabs.ai/sha/
+[sha gateway](https://github.com/axxlabs/sha-gateway): the one Axxlabs hosts, or your own. Messages are
+end-to-end encrypted between your phone and your computer, so the gateway can't read anything you send and keeps
+none of it. Website: https://axxlabs.ai/sha/
 
 ## Install with a coding agent (easiest)
 
@@ -28,8 +29,8 @@ Open Claude Code (or another coding agent that can run commands) on the computer
 It gets the newest release and checks its signature, checks your machine, asks you a few questions (which
 gateway, your household's name and timezone, automatic updates), downloads the model and sets everything up.
 sha runs as its own `sha` user, so nothing else running under your login can read its data, and it updates
-itself to new releases when nobody's using it (`sha update` does it now). It suggests the hosted sha gateway
-($5/month per user); you can host your own instead.
+itself to new releases when nobody's using it (`sha update` does it now). It offers the gateway Axxlabs hosts (it
+can't read your messages: they're end-to-end encrypted) or one you host yourself.
 
 ## What you need
 

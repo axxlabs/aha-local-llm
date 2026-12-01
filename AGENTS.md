@@ -65,10 +65,12 @@ types their password for it. Commands that need `sudo` for anything else are sho
 themselves; never run `sudo` with a password you were given.
 
 Ask the user, don't guess:
-- which gateway and app. **Suggest the hosted ones first** (the defaults of `sha init`): $5/month per user (per
-  person paired), no server to run. The gateway carries end-to-end encrypted messages it can't read and keeps
-  none of them. The alternative is hosting both (sha-gateway's README: a small server, a domain and TLS; and
-  sha-app). Let the user choose;
+- which gateway and app. **Offer the ones Axxlabs hosts** (the defaults of `sha init`): no server to run, and
+  safe to use because messages are end-to-end encrypted between the person's devices and this computer, so the
+  gateway can't read anything they send and keeps none of it. Say that plainly, and don't overstate it: it does
+  see that a device is connected, when, and how big each message is. Don't name a price: none is set. The
+  alternative is hosting both (sha-gateway's README: a small server, a domain and TLS; and sha-app). Let the
+  user choose;
 - the household's name and timezone;
 - where the ~23 GB of model files may go, if not in sha's own folder (`/var/lib/sha/sha-models`), and whether
   they're already downloaded somewhere;
