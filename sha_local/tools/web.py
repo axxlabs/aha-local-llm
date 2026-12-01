@@ -21,7 +21,9 @@ MAX_PAGE_CHARS = 12_000
 MAX_REDIRECTS = 5
 # Say what we are (SPEC §3.4): a client that claims to be Chrome without Chrome's TLS handshake is what bot
 # protection looks for, and gets refused where an honest one is let in.
-USER_AGENT = f"Sha/{RELEASE_NUMBER or 'hot-staging'} (+https://github.com/axxlabs/sha-local-llm)"
+USER_AGENT = (
+    f"Sha/{'hot-staging' if RELEASE_NUMBER is None else RELEASE_NUMBER} (+https://github.com/axxlabs/sha-local-llm)"
+)
 HEADERS = {
     "User-Agent": USER_AGENT,
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",

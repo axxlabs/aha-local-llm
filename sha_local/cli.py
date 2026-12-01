@@ -271,7 +271,7 @@ def render_units(config: Config) -> dict[str, str]:
         "@GPU@": "AddDevice=nvidia.com/gpu=all" if config.models_device == "gpu" else "# no GPU: [models] device = cpu",
         "@CPU_ARGS@": "" if config.models_device == "gpu" else " --n-gpu-layers 0",
         "@BUILD@": BUILD,
-        "@RELEASE@": str(RELEASE_NUMBER or ""),
+        "@RELEASE@": "" if RELEASE_NUMBER is None else str(RELEASE_NUMBER),
     }
     out = {}
     for unit in UNITS:
