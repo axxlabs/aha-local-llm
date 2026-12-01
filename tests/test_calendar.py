@@ -292,3 +292,30 @@ async def test_with_no_calendar_named_every_calendar_is_searched(cal, two, confi
     found = await call("calendar_list", {"start": "2026-11-27"}, ctx_for(fe, config))
     assert "School play" in found.text and "“Family” calendar" in found.text
     assert "Holidays in the UK" in found.text  # one the fake can't read is named, and the others still answer
+
+
+def test_an_event_line_says_the_persons_own_answer():
+    """2026-12-01: declined events were listed as if the person were going."""
+    from zoneinfo import ZoneInfo
+
+    from aha_local.tools.calendar import describe
+
+    tz = ZoneInfo("Europe/London")
+    when = {"start": {"date": "2026-12-02"}, "end": {"date": "2026-12-03"}}
+
+    def invited(status):
+        return {
+            **when,
+            "id": "e1",
+            "summary": "Sync",
+            "attendees": [
+                {"email": "me@example.com", "self": True, "responseStatus": status},
+                {"email": "sam@example.com", "responseStatus": "accepted"},
+            ],
+        }
+
+    assert describe(invited("declined"), tz).endswith("with sam@example.com, you declined: not going")
+    assert describe(invited("tentative"), tz).endswith("you said maybe")
+    assert describe(invited("needsAction"), tz).endswith("you haven't replied")
+    assert describe(invited("accepted"), tz).endswith("with sam@example.com")
+    assert describe({**when, "id": "e2", "summary": "Gym"}, tz) == "[e2] Gym: 2026-12-02 to 2026-12-03"

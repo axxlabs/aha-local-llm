@@ -169,6 +169,10 @@ def day_field(start: str) -> Field:
     return Field("Day", dates.in_words(start), "info")
 
 
+# The person's own answer to an invitation, on its line; an accepted one, or their own event, says nothing
+ANSWERS = {"declined": "you declined: not going", "tentative": "you said maybe", "needsAction": "you haven't replied"}
+
+
 def describe(event: dict, tz) -> str:
     start, end = from_api(event.get("start", {}), tz), from_api(event.get("end", {}), tz)
     parts = [f"[{event.get('id', '')}] {event.get('summary', '(no title)')}: {start} to {end}"]
@@ -177,6 +181,9 @@ def describe(event: dict, tz) -> str:
     guests = [a.get("email", "") for a in event.get("attendees", []) if not a.get("self")]
     if guests:
         parts.append(f"with {', '.join(guests)}")
+    mine = next((a.get("responseStatus", "") for a in event.get("attendees", []) if a.get("self")), "")
+    if mine in ANSWERS:  # their own answer to an invitation (2026-12-01: declined events read as going)
+        parts.append(ANSWERS[mine])
     return ", ".join(parts)
 
 
