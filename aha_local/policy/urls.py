@@ -21,6 +21,16 @@ def site_of(host: str) -> str:
     return ".".join(labels[-2:])
 
 
+def host_of(url: str) -> str:
+    """The page's own host, "www." left off, for Security (SPEC §5.7): each subdomain its own row
+    (2026-12-01, the person's call): web.whatsapp.com, mail.google.com."""
+    try:
+        host = (urlsplit(url.strip()).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+    return host.removeprefix("www.")
+
+
 def check_url(url: str) -> tuple[str | None, str | None]:
     """(site, None) for a public http(s) URL; (None, reason) when it must be blocked."""
     try:

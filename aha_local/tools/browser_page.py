@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import mcp.types as mt
 
 from ..items import IMAGE_TYPES, Image
-from ..policy.urls import site_of
+from ..policy.urls import host_of, site_of
 from . import human, signins
 from .page_view import for_model
 from .registry import ToolContext, ToolResult
@@ -86,8 +86,14 @@ async def current_url(session) -> str:
 
 async def current_site(session) -> str:
     """The site of the page the browser is on, read from the browser itself (not from the model)."""
-    host = urlsplit(await current_url(session)).hostname or ""
-    return site_of(host) if host else ""
+    return (await current_place(session))[0]
+
+
+async def current_place(session) -> tuple[str, str]:
+    """(site, host) of the page the browser is on, from the browser itself: whatsapp.com, web.whatsapp.com."""
+    url = await current_url(session)
+    host = urlsplit(url).hostname or ""
+    return (site_of(host), host_of(url)) if host else ("", "")
 
 
 SNAPSHOT_LINK = re.compile(r"### Snapshot\s*\n- \[Snapshot\]\([^)]*\)")

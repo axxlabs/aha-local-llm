@@ -28,7 +28,7 @@ from . import guard, human, signins
 from .browser_page import (
     SECRET_FIELD,
     call_with_snapshot,
-    current_site,
+    current_place,
     current_url,
     element_label,
     human_type,
@@ -157,14 +157,14 @@ def make_handler(name: str):
                 return refused
             action = open_action(url)
             return await ran(session, name, {**args, "url": url}, action, ctx, verdict)
-        site = ""
+        site = host = ""
         if classify(name, args).kind in ("type", "other"):
             try:
-                site = await current_site(session)  # the browser's own address, never the model's
+                site, host = await current_place(session)  # the browser's own address, never the model's
             except Exception:
                 log.warning("couldn't read the current site")
         labels = labels_of(name, args, ctx)
-        action = classify(name, args, site, labels)
+        action = replace(classify(name, args, site, labels), host=host)
         if action.kind == "send":  # who it goes to, from the page (chats.py)
             box = next(iter(TYPING[name].targets(args)), "") if name in TYPING else ""
             header, profile = await open_chat(session, action.site, box)

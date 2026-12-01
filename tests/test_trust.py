@@ -60,3 +60,13 @@ def test_the_same_person_on_two_channels_is_one_row_and_can_be_split_again(accou
     trust.set_level(fe, chat, "message")
     assert trust.unlink(fe, chat)
     assert trust.trusted(fe, [(mail, "message")]) and not trust.trusted(fe, [(chat, "message")])
+
+
+def test_each_subdomain_is_its_own_site():
+    """2026-12-01, the person's call: web.whatsapp.com and mail.google.com are rows of their own; www. is the site."""
+    from aha_local.policy.browser import open_action
+
+    assert trust.dests(open_action("https://web.whatsapp.com/")) == [("site:web.whatsapp.com", "read")]
+    assert trust.dests(open_action("https://www.waitrose.com/x")) == [("site:waitrose.com", "read")]
+    assert trust.dests(Action("type", "google.com", host="docs.google.com")) == [("site:docs.google.com", "write")]
+    assert trust.dests(Action("type", "google.com")) == [("site:google.com", "write")]  # no host read: the site

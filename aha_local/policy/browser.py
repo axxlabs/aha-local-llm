@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from .. import messages
 from ..approvals import Field
 from .gate import Action
-from .urls import check_url
+from .urls import check_url, host_of
 
 BLOCK = {
     "browser_evaluate",  # arbitrary JavaScript
@@ -218,7 +218,7 @@ def open_action(url: str) -> Action:
     site, why = check_url(url)
     if why:
         return Action("block", reason=why)
-    return Action("open", site or "", url)
+    return Action("open", site or "", url, host=host_of(url))
 
 
 @dataclass

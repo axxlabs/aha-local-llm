@@ -35,6 +35,8 @@ class Action:
     # Who the chat is with, when the page says more than a name anyone can take (a LinkedIn profile id): in the
     # trust key (Security), never on the card
     chat_id: str = ""
+    # The page's own host, "www." left off (web.whatsapp.com): a site's row in Security, each subdomain its own
+    host: str = ""
 
 
 @dataclass

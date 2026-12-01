@@ -57,9 +57,9 @@ def dests(action: Action) -> list[tuple[str, str]]:
     if user_driven(action.kind, action.site, action.what):
         return []
     if action.kind == "open" and action.site:
-        return [(f"site:{action.site}", "read")]
+        return [(f"site:{action.host or action.site}", "read")]
     if action.kind in ("type", "other") and action.site:
-        return [(f"site:{action.site}", "write")]
+        return [(f"site:{action.host or action.site}", "write")]
     if action.kind == "search":
         return [("search", "allow")]
     if action.kind != "send" or action.what == "task":
