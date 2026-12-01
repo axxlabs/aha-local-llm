@@ -216,13 +216,20 @@ def test_chats_are_user_driven():
     printable line."""
     from aha_local.policy import chats
     from aha_local.policy.gate import Action, Facts, decide
-    from aha_local.tools import guard
+    from aha_local.tools import guard, trust
 
     for action in (Action("send", "linkedin.com"), Action("send", "whatsapp.com"), Action("type", "whatsapp.com")):
         assert decide(action, Facts()).outcome == "card" and guard.allow_key(action) == ""
+    # a help chat on a site sha has no reader for (evri.com): the page names no one, so anyone there (2026-12-01)
+    shop = Action("send", "evri.com")
+    assert guard.allow_key(shop) == "message:evri.com:*"
+    assert trust.dests(shop) == [("chat:evri.com:*", "message")]
+    assert trust.label("chat:evri.com:*") == ("Anyone on evri.com", "evri.com") and not trust.is_person(
+        "chat:evri.com:*"
+    )
+    assert trust.dests(Action("send", "linkedin.com")) == []  # a reader's site: only a chat it read
     # its search box, by the page's own label, is ordinary typing: a tick, and the site's trust (2026-12-01)
     from aha_local.policy.browser import classify
-    from aha_local.tools import trust
 
     found = classify("browser_type", {"target": "e1", "text": "Sam"}, "whatsapp.com", ["Search contacts"])
     assert found.what == "search_box" and decide(found, Facts()).why == "type"

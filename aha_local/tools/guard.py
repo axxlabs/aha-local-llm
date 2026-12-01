@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from ..approvals import Decision, Field
 from ..items import Image
-from ..policy import addresses
+from ..policy import addresses, chats
 from ..policy.browser import open_action
 from ..policy.chats import user_driven
 from ..policy.gate import Action, Facts, Verdict, decide, explain
@@ -39,7 +39,9 @@ def allow_key(action: Action) -> str:
     """What an "always" tick on this action's card covers: the same kind of action, to the same place or people."""
     if action.kind == "send" and action.site:  # a chat message: "always" only for the chat the page named
         who = f"{action.chat}#{action.chat_id}" if action.chat_id else action.chat
-        return f"message:{action.site}:{who}" if action.chat else ""
+        if not who and chats.anyone(action.site):
+            who = chats.ANYONE
+        return f"message:{action.site}:{who}" if who else ""
     if user_driven(action.kind, action.site, action.what):  # typing on a chat site, but its search box: never
         return ""
     if action.kind == "send" and action.what == "task":  # each deferral is its own decision (2026-11-27)

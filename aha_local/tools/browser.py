@@ -199,7 +199,10 @@ def make_handler(name: str):
         form = form_for(name, labelled(name, args, ctx), action.site, signer, action.chat)
         why = explain(verdict.why, action.site)
         allow = guard.allow_key(action)
-        decision, refused = await guard.ask(ctx, "action", form.title, form.fields, shot, why=why, allow=allow)
+        anyone = f"anyone on {action.site}" if allow.endswith(":" + chats.ANYONE) else ""  # named on the tick
+        decision, refused = await guard.ask(
+            ctx, "action", form.title, form.fields, shot, why=why, allow=allow, allow_for=anyone
+        )
         if refused:
             return refused
         return await ran(session, name, form.apply(name, args, decision.values), action, ctx)

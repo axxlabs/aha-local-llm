@@ -53,7 +53,9 @@ def dests(action: Action) -> list[tuple[str, str]]:
     trusted at all (typing on a chat site, a message whose chat the page didn't name)."""
     if action.kind == "send" and action.site:  # a message typed on a site
         who = f"{action.chat}#{action.chat_id}" if action.chat_id else action.chat
-        return [(f"chat:{action.site}:{who}", "message")] if action.chat else []
+        if not who and chats.anyone(action.site):
+            who = chats.ANYONE
+        return [(f"chat:{action.site}:{who}", "message")] if who else []
     if user_driven(action.kind, action.site, action.what):
         return []
     if action.kind == "open" and action.site:
@@ -91,7 +93,7 @@ def _save(account: Account, found: dict) -> None:
 
 
 def is_person(dest: str) -> bool:
-    return dest.startswith(("chat:", "email:"))
+    return dest.startswith(("chat:", "email:")) and not dest.endswith(":" + chats.ANYONE)
 
 
 def _root(found: dict, dest: str) -> str:
@@ -195,6 +197,8 @@ def label(dest: str) -> tuple[str, str]:
         return rest, "site"
     if kind == "chat":  # "linkedin.com:Rachel Hu#ACoAAB…": the profile id stays in the key, the name is shown
         site, _, chat = rest.partition(":")
+        if chat == chats.ANYONE:
+            return f"Anyone on {site}", site
         name, mark, profile = chat.rpartition("#")
         return (name if mark and chats.PROFILE.match(profile) else chat), site
     if kind == "email":

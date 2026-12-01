@@ -91,6 +91,15 @@ def named(found: dict) -> tuple[str, str]:
     return name, profile if isinstance(profile, str) and PROFILE.match(profile) else ""
 
 
+def anyone(site: str) -> bool:
+    """A message box on a site sha has no reader for (a shop's help chat, 2026-12-01 evri.com): the page names
+    no one, so its tick and trust are for anyone on that site. A chat site or a reader's site, never."""
+    return bool(site) and not is_chat_site(site) and site not in READERS
+
+
+ANYONE = "*"  # a chat key's name for "anyone on the site"
+
+
 def user_driven(kind: str, site: str, what: str = "") -> bool:
     """A message typed on a site (its "always" and trust are per chat, guard.allow_key), or any typing on a chat
     site but in its search box (never skipped)."""
