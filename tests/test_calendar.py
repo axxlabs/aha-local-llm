@@ -314,8 +314,8 @@ def test_an_event_line_says_the_persons_own_answer():
             ],
         }
 
-    assert describe(invited("declined"), tz).endswith("with sam@example.com, you declined: not going")
-    assert describe(invited("tentative"), tz).endswith("you said maybe")
-    assert describe(invited("needsAction"), tz).endswith("you haven't replied")
+    assert describe(invited("declined"), tz).endswith("with sam@example.com, declined")
+    assert describe(invited("tentative"), tz).endswith("replied maybe")
+    assert describe(invited("needsAction"), tz).endswith("not replied")
     assert describe(invited("accepted"), tz).endswith("with sam@example.com")
     assert describe({**when, "id": "e2", "summary": "Gym"}, tz) == "[e2] Gym: 2026-12-02 to 2026-12-03"

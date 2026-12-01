@@ -170,7 +170,7 @@ def day_field(start: str) -> Field:
 
 
 # The person's own answer to an invitation, on its line; an accepted one, or their own event, says nothing
-ANSWERS = {"declined": "you declined: not going", "tentative": "you said maybe", "needsAction": "you haven't replied"}
+ANSWERS = {"declined": "declined", "tentative": "replied maybe", "needsAction": "not replied"}
 
 
 def describe(event: dict, tz) -> str:
