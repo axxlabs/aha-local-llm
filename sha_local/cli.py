@@ -35,6 +35,9 @@ UNITS = [
 ]
 SERVICES = ["sha-agent", "sha-browser", "sha-llm"]
 BROWSER_IMAGE = "localhost/sha-browser:latest"
+# Axxlabs' Google app (SPEC §3.4 "OAuth client"): a Desktop-app client, public by Google's rules for installed
+# apps; absent until Axxlabs has made it.
+AXXLABS_GOOGLE_CLIENT = DEPLOY / "google-oauth-axxlabs.json"
 PROFILES_KEY_CRED = HOME_CONFIG.parent / "profiles-key.cred"
 PROFILES_ENC = HOME_DATA / "browser-profiles.enc"  # each person's browser profile, encrypted (SPEC §3.4)
 AGENT_IMAGE = "localhost/sha-agent:latest"
@@ -582,9 +585,15 @@ def cmd_mail(a) -> None:
     import httpx
 
     if a.action == "setup":
-        if not a.client:
-            die("Give the OAuth client file you downloaded from Google Cloud: sha mail setup --client <file>")
-        raw = json.loads(Path(a.client).expanduser().read_text())
+        if a.axxlabs == bool(a.client):
+            die(
+                "Choose the Google app: sha mail setup --axxlabs (Axxlabs' app), or "
+                "sha mail setup --client <file> (your own, downloaded from Google Cloud)."
+            )
+        source = AXXLABS_GOOGLE_CLIENT if a.axxlabs else Path(a.client).expanduser()
+        if a.axxlabs and not source.exists():
+            die("Axxlabs' Google app isn't available yet. Make your own: AGENTS.md, Connecting email, step A.")
+        raw = json.loads(source.read_text())
         info = raw.get("installed") or {}
         if not info:
             die('That file isn\'t a Desktop app client (it has no "installed" section). See `sha mail --help`.')
@@ -595,7 +604,11 @@ def cmd_mail(a) -> None:
                 "client_secret": info.get("client_secret", ""),
             }
         )
-        print("Saved the Google OAuth client (encrypted on this computer). You can delete the downloaded file.")
+        print(
+            "Using Axxlabs' Google app (sign-ins come back to this computer; Axxlabs never sees a token or your mail)."
+            if a.axxlabs
+            else "Saved the Google OAuth client (encrypted on this computer). You can delete the downloaded file."
+        )
         print("Next: sha mail connect <person>")
         return
     if a.action == "status":
@@ -979,6 +992,7 @@ Then for each person: sha mail connect <person>""",
     s.add_argument("action", choices=["setup", "connect", "disconnect", "status"])
     s.add_argument("account", nargs="?", help="the person (for connect and disconnect)")
     s.add_argument("--client", help="for setup: the OAuth client JSON downloaded from Google Cloud")
+    s.add_argument("--axxlabs", action="store_true", help="for setup: use Axxlabs' Google app instead of your own")
     s.add_argument(
         "--email",
         help="for connect: suggest this Google account on the sign-in page; for disconnect: only this address "

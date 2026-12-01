@@ -118,21 +118,30 @@ their behalf, and don't change the sandboxing in `deploy/quadlet/` to make somet
 
 ## Connecting email
 
-sha reads and writes Gmail through Google's API, per person: each person signs in to their own Gmail, and their
-tasks only ever reach their own mailbox. It asks for two permissions, read (`gmail.readonly`) and compose
-(`gmail.compose`). It can't delete or change mail or settings. Every email or draft it writes is shown to the
-person, editable, and goes only once they approve it. Other providers (Outlook, Fastmail, IMAP) aren't
-supported.
+sha reads and writes Gmail, Calendar and Drive through Google's API, per person: each person signs in to their
+own account, and their tasks only ever reach it. Every email, event or file change it makes is shown on a card
+and happens only once they approve it. Other providers (Outlook, Fastmail, IMAP) aren't supported.
 
-Google needs an OAuth client, an "app" registered in Google Cloud. Each household makes its own once. It's
-free and takes about 15 minutes. The user does it in their browser; you guide them, one step at a time. The
-console's wording changes now and then, so go by meaning, not exact labels.
+Google needs an "app" (OAuth client) to sign in through. Ask the user which:
+
+- **Axxlabs' app** (`sha mail setup --axxlabs`, nothing to make). Tell them, plainly:
+  - The sign-in comes back to this computer, and only this computer holds the access and talks to Google.
+    Axxlabs never receives it or any mail, and couldn't use it.
+  - Google shows Axxlabs only how many people use the app and how much, not who or what.
+  - If Axxlabs or Google turns the app off, everyone on it has to reconnect or make their own.
+  - Until Google reviews it, sign-in warns "unverified", and the app has room for 100 people across everyone
+    using it.
+  If setup says it isn't available yet, use their own.
+- **Their own app** (about 15 minutes, free): no one else involved. Steps A and B below.
+
+Then step C for each person. The console's wording changes now and then, so go by meaning, not exact labels.
 
 **A. Make the household's Google app (once).** Any Google account can own it, for example the person
 setting up. Everyone in the household can then connect their own Gmail through it.
 1. Open https://console.cloud.google.com, accept the terms if asked, and create a project, for example "sha".
    No billing is needed.
-2. Enable the Gmail API: APIs & Services → Library → search "Gmail API" → Enable.
+2. Enable three APIs: APIs & Services → Library → "Gmail API", "Google Calendar API", "Google Drive API" →
+   Enable each.
 3. Google Auth Platform (or "OAuth consent screen"):
    - **Branding**: app name "sha", a support email and a developer contact email (theirs).
    - **Audience**: choose "External". Then press **Publish app**, so the status reads "In production". This
@@ -140,8 +149,10 @@ setting up. Everyone in the household can then connect their own Gmail through i
      That's fine for a household; it allows up to 100 people.
      A Google Workspace account (a company or school domain) can choose "Internal" instead, if everyone
      is in that domain. Its admin may have to allow the app.
-   - **Data access**: Add or remove scopes. Find or paste `https://www.googleapis.com/auth/gmail.readonly`
-     and `https://www.googleapis.com/auth/gmail.compose`. Add them, then Save. Don't add others.
+   - **Data access**: Add or remove scopes. Paste these six, add them, then Save. Don't add others.
+     `https://www.googleapis.com/auth/gmail.readonly`, `…/auth/gmail.compose`, `…/auth/gmail.modify`,
+     `…/auth/calendar.events`, `…/auth/calendar.calendarlist.readonly`, `…/auth/drive`
+     (each starting `https://www.googleapis.com`).
 4. **Clients**: Create client → application type **Desktop app** (not "Web application") → any name →
    Create → **Download JSON**. The file is named like `client_secret_….json`.
 
@@ -153,9 +164,9 @@ commit it.
 - Have the user run it in their own terminal: `sha mail connect <person> [--email them@gmail.com]`. In
   Claude Code that's `! uv run sha mail connect <person>`. It prints a Google sign-in link and waits.
 - They open the link, pick their Google account and sign in.
-- Google warns "Google hasn't verified this app". That's expected: it's the household's own app. Advanced →
-  Go to sha (unsafe).
-- They tick **both** permission boxes and press Continue.
+- Google warns "Google hasn't verified this app". That's expected, with either app. Advanced → Go to sha
+  (unsafe).
+- They tick **every** permission box and press Continue.
 - In a browser on this computer, the page then says "Done" and the command finishes.
 - Signing in on another device (a phone) is fine too: the last page won't load. They copy that page's
   address (it starts with `http://127.0.0.1`) and paste it into **the terminal** running the command. Never
@@ -168,7 +179,7 @@ Don't test it by reading their mail yourself.
 **When something goes wrong**
 - "Access blocked" or `access_denied` at sign-in: the app is still in Testing (publish it), or a Workspace
   admin blocks it.
-- "Some permissions weren't granted": they didn't tick both boxes. Run connect again.
+- "Some permissions weren't granted": they didn't tick every box. Run connect again.
 - "didn't return a long-lived token": remove "sha" at https://myaccount.google.com/permissions and
   connect again.
 - `redirect_uri_mismatch`, or setup says the file "isn't a Desktop app client": the client was made as
