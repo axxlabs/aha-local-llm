@@ -5,10 +5,10 @@ harness."""
 
 import mcp.types as mt
 
-from aha_local.policy import addresses
-from aha_local.tools.browser_page import call_with_snapshot, normalise_targets
-from aha_local.tools.page_view import PART_CHARS, browser_read_more, compact, view
-from aha_local.tools.registry import TaskState, ToolContext
+from sha_local.policy import addresses
+from sha_local.tools.browser_page import call_with_snapshot, normalise_targets
+from sha_local.tools.page_view import PART_CHARS, browser_read_more, compact, view
+from sha_local.tools.registry import TaskState, ToolContext
 
 from .conftest import person
 

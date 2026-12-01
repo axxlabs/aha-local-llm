@@ -11,8 +11,8 @@ import random
 import pytest
 from pydantic import ValidationError
 
-from aha_local.e2e import crypto as c
-from aha_local.protocol import TO_COMPUTER
+from sha_local.e2e import crypto as c
+from sha_local.protocol import TO_COMPUTER
 
 from .test_channel import Rig
 from .test_e2e_crypto import pair

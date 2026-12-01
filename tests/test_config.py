@@ -5,7 +5,7 @@
 
 def test_every_setting_has_one_default_the_template_the_loader_and_config_agree(tmp_path):
     """Review: defaults were written three times (template, loader, dataclass); now only in SETTINGS."""
-    from aha_local.config import DEFAULT_TOML, SETTINGS, Config, settings_toml
+    from sha_local.config import DEFAULT_TOML, SETTINGS, Config, settings_toml
 
     text = DEFAULT_TOML.format(
         gateway_url="wss://g/v1/computer",
@@ -32,7 +32,7 @@ def test_install_when_idle_waits_for_quiet_and_only_one_waits(tmp_path, monkeypa
     import fcntl
     from types import SimpleNamespace
 
-    from aha_local import cli
+    from sha_local import cli
 
     monkeypatch.setattr(cli, "HOME_DATA", tmp_path)
     monkeypatch.setattr(cli, "IDLE_POLL", 0)
@@ -50,7 +50,7 @@ def test_install_when_idle_waits_for_quiet_and_only_one_waits(tmp_path, monkeypa
     monkeypatch.setattr(cli, "install", lambda: built.append(1))
     monkeypatch.setattr(cli.subprocess, "run", lambda cmd, check=True: restarted.append(cmd))
     cli.cmd_install(SimpleNamespace(when_idle=3))
-    assert built == [1] and restarted == [["systemctl", "--user", "restart", "aha-agent.service"]]
+    assert built == [1] and restarted == [["systemctl", "--user", "restart", "sha-agent.service"]]
 
     with open(tmp_path / "install.lock", "w") as held:  # another waiter holds the lock
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -60,7 +60,7 @@ def test_install_when_idle_waits_for_quiet_and_only_one_waits(tmp_path, monkeypa
 
 def test_sealing_checks_with_the_name_it_sealed_under(tmp_path, monkeypatch):
     """Seen: sealing the profiles key failed its own check, which unsealed it as the data key."""
-    from aha_local import cli
+    from sha_local import cli
 
     sealed: dict[str, tuple[str, bytes]] = {}
 

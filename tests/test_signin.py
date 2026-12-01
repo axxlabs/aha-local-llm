@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Axxlabs Limited
 """Signing in to websites and showing screenshots (SPEC §3.4 "Signing in", tests 17 and 18).
 
-A fake Playwright MCP stands in for aha-browser: each connection its own context with an address, sign-in
+A fake Playwright MCP stands in for sha-browser: each connection its own context with an address, sign-in
 fields that echo what was typed (as real snapshots and "Ran Playwright code" results do), and cookies.
 """
 
@@ -15,10 +15,10 @@ import re
 import mcp.types as mt
 import pytest
 
-from aha_local.agent import Agent
-from aha_local.policy import chats
-from aha_local.tools import browser, browser_page, signins
-from aha_local.tools.browser_pool import BrowserPool, BrowserSession
+from sha_local.agent import Agent
+from sha_local.policy import chats
+from sha_local.tools import browser, browser_page, signins
+from sha_local.tools.browser_pool import BrowserPool, BrowserSession
 
 from .conftest import person, settle
 
@@ -277,7 +277,7 @@ class FakeBrowser:
 @pytest.fixture
 async def setup(config, accounts, llm, registry, chat, tmp_path):
     fake = FakeBrowser()
-    pool = BrowserPool("http://aha-browser:8930", session=fake.Session, supervise=fake.supervise)
+    pool = BrowserPool("http://sha-browser:8930", session=fake.Session, supervise=fake.supervise)
     assert await browser.register(registry, pool, wait=2) == len(TOOLS)
     agent = Agent(config, accounts, llm, registry, chat, pool)
     yield agent, pool, fake

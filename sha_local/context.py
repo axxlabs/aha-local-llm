@@ -1,0 +1,319 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Axxlabs Limited
+"""Building the model's context for one continuous chat (SPEC §4).
+
+Layers, in this order:
+  1. system prompt (static, byte-identical for every request and account) + tool definitions
+  2. a <context> message: today's date, the person and their profile (approved facts)
+  3. the turns of the topic going on now: the person's messages and sha's final answers, each with its request's
+     details (thinking, tool calls, what it changed)
+  4. the current task: its tool calls and results
+
+Older chat isn't in the context: each topic leaves its memory entry (SPEC §5.4), which the model finds with
+conversation_search when it needs it, with the rest of the history (email, calendar too). The approved facts
+are always in view.
+
+llama.cpp reuses its work for the longest prefix shared with an earlier request, so everything that changes
+comes after everything that doesn't. The tool results of a task are dropped when the task ends; its final answer
+stays, with its thinking and tool calls, and the full traffic remains in the transcript file.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import time
+from functools import cache
+from pathlib import Path
+
+from . import dates, markers, topics
+from .accounts import Account, turn_time
+from .tools import memory
+
+PROMPTS = Path(__file__).parent / "prompts"
+CHARS_PER_TOKEN = 3.2
+IMAGE_TOKENS = 1200
+TURNS_BUDGET = 20_000  # tokens of the topic's turns; a longer topic keeps its newest
+TOPIC_CHARS = 1_200  # one topic's entry
+TASK_SHARE = 0.6  # past this share of the context, older page snapshots in the task are shortened
+KEEP_PAGES = 2  # the newest page results always stay whole
+
+
+@cache
+def system_prompt(model: str = "") -> str:
+    """The base prompt with the skills' list, then the model's own file when it has one (SPEC §3.5): the same for
+    every request and account on that model. Another model's prompt cache starts empty anyway."""
+    from . import skills
+
+    parts = [
+        (PROMPTS / "core.md").read_text().strip().replace("<skills/>", skills.listing()),
+        (PROMPTS / "chat.md").read_text().strip(),
+    ]
+    own = PROMPTS / "models" / f"{model}.md"
+    if model and own.is_file():
+        parts.append(own.read_text().strip())
+    return "\n\n".join(parts)
+
+
+def estimate(messages: list[dict]) -> int:
+    total = 0
+    for m in messages:
+        content = m.get("content")
+        if isinstance(content, list):
+            for part in content:
+                total += (
+                    IMAGE_TOKENS if part.get("type") == "image_url" else len(part.get("text", "")) / CHARS_PER_TOKEN
+                )
+        else:
+            total += len(content or "") / CHARS_PER_TOKEN
+        for call in m.get("tool_calls") or []:
+            total += len(call["function"]["arguments"]) / CHARS_PER_TOKEN
+    return int(total)
+
+
+def context_block(account: Account, timezone: str, household: str, now: dt.datetime | None = None) -> str:
+    now = now or dates.now(timezone)
+    return (
+        # The date comes before the memory, so the model reads every fact knowing what day it is. The cost: a new
+        # day changes the block from the date on, so the memory is read again once a day (SPEC §4).
+        "<context>\n"
+        f"You are talking with: {account.label} ({account.address.split(':', 1)[0]} chat). Household: {household}.\n"
+        # The date also as tools take it, so a search's dates aren't converted in the model's head (2026-11-29: three
+        # calendar searches went to 2025).
+        f"Today: {now.strftime('%d/%m/%Y')} ({now.strftime('%Y-%m-%d')} in tools), a {now.strftime('%A')} "
+        f"({timezone}).\n"
+        "\n"
+        "What you remember about them (each fact approved by them):\n"
+        f"{memory.for_context(account)}\n\n"
+        f"{active_topics(account)}"
+        "Other topics of this conversation aren't shown here: find them with conversation_search, or read one by "
+        "its number with topic_read.\n"
+        "</context>"
+    )
+
+
+def active_topics(account: Account) -> str:
+    """The topics that go on without the person in them, so the model knows they exist (SPEC §4.1 "Context")."""
+    lines = topics.context_lines(account)
+    return ("Topics going on in the background:\n" + "\n".join(lines) + "\n\n") if lines else ""
+
+
+CUT = "[{count} earlier messages of this topic aren't shown here; topic_read {topic} reads them]\n\n"
+
+
+def topic_turns(turns: list[dict], topic: int) -> list[dict]:
+    """The turns of topic `topic` within the budget: its first exchange always (the goal and its limits, SPEC §4.1),
+    then the newest that fit. Where turns were left out, the first one after the gap says so, with how to read them
+    (the harness's words, only when something was cut)."""
+    mine = [t for t in turns if t.get("topic") == topic]
+    if cost(mine) <= TURNS_BUDGET:
+        return mine
+    first, rest = mine[:2], mine[2:]
+    cut = 0
+    while rest and cost(first + rest) > TURNS_BUDGET:
+        rest, cut = rest[2:], cut + 2
+    if not rest:
+        return first
+    head = {**rest[0], "content": CUT.format(count=cut, topic=topic) + rest[0]["content"]}
+    return [*first, head, *rest[1:]]
+
+
+def build(
+    account: Account,
+    task: list[dict],
+    timezone: str,
+    household: str,
+    context_tokens: int,
+    now: dt.datetime | None = None,
+    topic: int = 0,
+    model: str = "",
+    fresh: bool = False,
+) -> list[dict]:
+    """`topic`: the topic the run works in: only its turns are shown (SPEC §4.1). `fresh`: none (a wakeup starts
+    fresh, from its schedule alone; 2026-12-01, the person's call)."""
+    turns = [] if fresh else topic_turns(account.load_context()["turns"], topic)
+    head = [
+        {"role": "system", "content": system_prompt(model)},
+        {"role": "user", "content": context_block(account, timezone, household, now)},
+        {"role": "assistant", "content": "Understood."},
+    ]
+    shown = [m for i, t in enumerate(turns) for m in shown_turn(t, i)]
+    return head + shown + shorten_task(task, context_tokens * TASK_SHARE)
+
+
+MAX_RECORD = 40  # lines of a request's record kept: the latest
+
+
+STEP_CHARS = 2_000  # one step's thinking, words or arguments, in a later request's view of it
+DETAILS_CHARS = 16_000  # one request's details, the newest steps kept
+
+
+def did_note(record: object) -> str:
+    """What an earlier request changed, after its answer (SPEC §4 "What a request did"): a turn kept before its
+    steps were (2026-11-29). Without it, a fact saved in a request that then ran out of steps looked still to do,
+    and was asked twice more (2026-11-26)."""
+    if not isinstance(record, list) or not record:
+        return ""
+    return "\n\n[sha's record of what this request did:\n" + "\n".join(f"- {d}" for d in record) + "]"
+
+
+def _cut(text: object) -> str:
+    text = str(text or "").strip()
+    return text if len(text) <= STEP_CHARS else text[:STEP_CHARS] + " …(cut)"
+
+
+def _arguments(args: object) -> str:
+    """A call's arguments as JSON the chat template can read, each text cut and neutralised (a page's words may be
+    in them)."""
+    try:
+        value = json.loads(str(args or "{}"))
+    except ValueError:
+        value = {}
+    if not isinstance(value, dict):
+        value = {}
+    clean = {k: markers.neutralise(_cut(v)) if isinstance(v, str) else v for k, v in value.items()}
+    out = json.dumps(clean, ensure_ascii=False)
+    return out if len(out) <= STEP_CHARS * 2 else "{}"
+
+
+def _calls(turn: dict, n: int) -> list[list[dict]]:
+    """An earlier request's tool-calling model calls as chat messages (SPEC §4 "Request details"): each an assistant
+    message with its calls, its thinking as its text, then one tool message per call: "[result not kept]", with
+    the error and what it changed. Model calls without tool calls (the answer, a draft sent back) aren't in it."""
+    groups: list[list[dict]] = []
+    pending: list[dict] = []  # the tool messages of the latest group, in call order
+    for k, step in enumerate(s for s in turn.get("steps") or [] if isinstance(s, dict)):
+        if step.get("kind") == "model" and step.get("calls"):
+            ids = [f"h{n}s{k}c{c}" for c in range(len(step["calls"]))]
+            words = "\n\n".join(_cut(step.get(f)) for f in ("reasoning", "text") if step.get(f))
+            pending = [{"role": "tool", "tool_call_id": i, "content": "[result not kept]"} for i in ids]
+            calls = [
+                {
+                    "id": i,
+                    "type": "function",
+                    "function": {"name": c.get("name", ""), "arguments": _arguments(c.get("args"))},
+                }
+                for i, c in zip(ids, step["calls"], strict=True)
+            ]
+            groups.append([{"role": "assistant", "content": markers.neutralise(words), "tool_calls": calls}, *pending])
+            pending = list(pending)
+        elif step.get("kind") == "tool" and pending:
+            m = pending.pop(0)
+            lines = [f"failed: {_cut(step['error'])}"] if step.get("error") else []
+            lines += [f"did: {d}" for d in step.get("did") or []]
+            if lines:
+                m["content"] = "[result not kept]\n" + markers.neutralise("\n".join(lines))
+    kept, size = [], 0
+    for g in reversed(groups):
+        size += len(json.dumps(g, ensure_ascii=False))
+        if kept and size > DETAILS_CHARS:
+            break
+        kept.insert(0, g)
+    if len(kept) < len(groups):
+        first = kept[0][1]
+        first["content"] = f"[{len(groups) - len(kept)} earlier steps of this request not shown]\n" + first["content"]
+    return kept
+
+
+def shown_turn(turn: dict, n: int) -> list[dict]:
+    """One kept turn as later requests see it. An answer comes after its request's tool calls, the way the model
+    made them, and alone in its own message: a "[sha's record …]" block written after the answer, in its message,
+    was copied by the model into an answer the person saw (2026-11-29). Without the calls an answer has no trace of
+    where it came from: asked "how did you find that out?" about a date found in an email, the model said it had
+    made it up (2026-11-29). A turn kept before its steps were shows its record (`did_note`)."""
+    if turn["role"] != "assistant":
+        return [{"role": turn["role"], "content": turn["content"]}]
+    if not turn.get("steps"):
+        return [{"role": "assistant", "content": turn["content"] + did_note(turn.get("record"))}]
+    return [m for g in _calls(turn, n) for m in g] + [{"role": "assistant", "content": turn["content"]}]
+
+
+def cost(turns: list[dict]) -> int:
+    """The kept turns' tokens as the model reads them, their tool calls included."""
+    return estimate([m for i, t in enumerate(turns) for m in shown_turn(t, i)])
+
+
+def shorten_task(task: list[dict], budget: float) -> list[dict]:
+    """Within a long task, replace older page snapshots and images by one-line stubs (SPEC §4.3).
+
+    Past the budget, every page but the newest KEEP_PAGES becomes a stub, not just enough of the oldest to fit:
+    then each new step only changes the end of the task and the model server keeps the rest cached. Stubbing the
+    oldest until it fitted changed the middle on every step, and each step read ~75k tokens again (seen: 50 s a
+    step on evri.com)."""
+    out = [dict(m) for m in task]
+    if estimate(out) <= budget:
+        return [strip(m) for m in out]
+    pages = [i for i, m in enumerate(out) if m.get("_kind") in ("page", "image")]
+    for i in pages[:-KEEP_PAGES]:
+        m = out[i]
+        if m.get("_kind") == "image":
+            out[i] = {"role": "user", "content": "[an earlier screenshot, no longer shown]", "_kind": "stub"}
+        else:
+            first = (m.get("content") or "").splitlines()[:3]
+            stub = "[earlier page result, superseded] " + " ".join(first)[:200]
+            if m.get("_skill"):  # the skill added with it stays (SPEC §3.5 "Skills")
+                stub += "\n\n" + m["_skill"]
+            out[i] = {**m, "content": stub, "_kind": "stub"}
+    return [strip(m) for m in out]
+
+
+def strip(m: dict) -> dict:
+    return {k: v for k, v in m.items() if not k.startswith("_")}
+
+
+KEEP_TURNS = 30 * 86400  # a quiet topic's turns are kept this long; an active one's (scheduled, waiting) always
+
+
+def record_turn(
+    account: Account,
+    topic: int,
+    user_text: str,
+    answer: str,
+    record: list[str] | None = None,
+    steps: list[dict] | None = None,
+) -> dict:
+    """One exchange in topic `topic`. `record`: what the request changed (SPEC §4 "What a request did"); `steps`:
+    its model calls and tool calls (§4 "Request details"); both shown with the answer to later requests in the
+    topic."""
+    conv = account.load_context()
+    now = time.time()
+    stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    conv["turns"].extend(
+        [
+            {"role": "user", "content": user_text, "ts": stamp, "t": now, "topic": topic},
+            {
+                "role": "assistant",
+                "content": answer,
+                "ts": stamp,
+                "t": now,
+                "topic": topic,
+                **({"record": record[-MAX_RECORD:]} if record else {}),
+                **({"steps": steps} if steps else {}),
+            },
+        ]
+    )
+    live = {e["n"] for e in topics.active(account)} | {topic}
+    conv["turns"] = [t for t in conv["turns"] if t.get("topic") in live or turn_time(t) >= now - KEEP_TURNS]
+    account.save_context(conv)
+    return conv
+
+
+def save_topic(account: Account, n: int, title: str, text: str, started: float = 0) -> None:
+    """Topic n's memory entry, replacing its earlier one (SPEC §5.4)."""
+    conv = account.load_context()
+    entries = [e for e in conv["topics"] if e.get("n") != n]
+    text = text.strip()[:TOPIC_CHARS]
+    if text:
+        entries.append({"id": f"t{n}", "n": n, "title": title, "text": text, "ts": started or time.time()})
+    conv["topics"] = entries
+    account.save_context(conv)
+
+
+def forget_topic(account: Account, topic_id: str) -> bool:
+    conv = account.load_context()
+    kept = [e for e in conv["topics"] if e.get("id") != topic_id]
+    if len(kept) == len(conv["topics"]):
+        return False
+    conv["topics"] = kept
+    account.save_context(conv)
+    return True

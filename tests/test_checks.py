@@ -3,7 +3,7 @@
 """Checks on the final answer (SPEC §3.5.1): from the task's state, never from its words. The person audits the
 text; the harness doesn't second-guess it with patterns."""
 
-from aha_local import checks
+from sha_local import checks
 
 from .conftest import say, settle
 

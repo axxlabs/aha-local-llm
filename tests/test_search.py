@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from aha_local import search, topics
+from sha_local import search, topics
 
 
 def test_topics_match_by_content_and_title_with_counts(accounts):
@@ -14,9 +14,9 @@ def test_topics_match_by_content_and_title_with_counts(accounts):
     c = topics.new(fe, title="Café booking")
     for item in (
         {"t": "msg", "role": "me", "text": "Book the café on Friday", "topic": c},
-        {"t": "msg", "role": "aha", "text": "Booked: Café Rouge, Friday 8pm", "topic": c},
+        {"t": "msg", "role": "sha", "text": "Booked: Café Rouge, Friday 8pm", "topic": c},
         {"t": "act", "text": "Searched Google for cafe rouge", "topic": c},
-        {"t": "msg", "role": "aha", "text": "Your parcel is out for delivery", "topic": b},
+        {"t": "msg", "role": "sha", "text": "Your parcel is out for delivery", "topic": b},
         {
             "t": "approval",
             "title": "Send this email?",

@@ -5,7 +5,7 @@ request; which topic a message goes to is the person's choice, never the model's
 
 from __future__ import annotations
 
-from aha_local import messages, titles, topics
+from sha_local import messages, titles, topics
 
 from .conftest import person, settle
 

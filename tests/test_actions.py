@@ -4,8 +4,8 @@
 
 import json
 
-from aha_local import actions
-from aha_local.tools import memory
+from sha_local import actions
+from sha_local.tools import memory
 
 
 def audited(account) -> list[dict]:
@@ -16,7 +16,7 @@ def test_settings_and_chat_forget_the_same_way_and_both_are_audited(accounts):
     fe = accounts.create("Test Person")
     fact = memory.add_fact(fe, "Prefers window seats")
     assert actions.forget_memory(fe, fact["id"], "settings") and actions.memories(fe) == []
-    from aha_local.tools import trust
+    from sha_local.tools import trust
 
     trust.seen(fe, [("site:waitrose.com", "read")])
     assert actions.set_trust(fe, "site:waitrose.com", "write", "security")
@@ -30,7 +30,7 @@ def test_settings_and_chat_forget_the_same_way_and_both_are_audited(accounts):
 def test_a_topic_entry_is_forgotten_like_a_fact(accounts):
     import time
 
-    from aha_local import context
+    from sha_local import context
 
     fe = accounts.create("Test Person")
     context.save_topic(fe, 7, "Evri parcel", "Tracking H01ABC123", time.time())
@@ -45,7 +45,7 @@ async def test_forgetting_a_site_forgets_its_whole_record(accounts):
     """SPEC §3.4: one Forget per site: its sign-in. Trust is Security's, and stays."""
     from types import SimpleNamespace
 
-    from aha_local.tools import trust
+    from sha_local.tools import trust
 
     fe = accounts.create("Test Person")
     trust.seen(fe, [("site:waitrose.com", "read")])

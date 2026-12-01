@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from aha_local.approvals import Decision, Field
-from aha_local.tools import guard
-from aha_local.tools.registry import TaskState
+from sha_local.approvals import Decision, Field
+from sha_local.tools import guard
+from sha_local.tools.registry import TaskState
 
-SRC = Path(__file__).resolve().parents[1] / "aha_local"
+SRC = Path(__file__).resolve().parents[1] / "sha_local"
 
 
 def test_only_the_guard_shows_cards():
@@ -72,7 +72,7 @@ async def test_a_declined_check_says_the_person_gave_up():
 async def test_always_allow_covers_the_same_action_for_the_rest_of_the_request():
     """SPEC §5.3: every action card offers "Always allow for this task"; ticked, the same action (searching, typing
     on that site, an email to those people) runs without a card again, and nothing else does."""
-    from aha_local.policy.gate import Action
+    from sha_local.policy.gate import Action
 
     c = ctx(Decision(True, ["x"], always=True))
     _, refused = await guard.send(
@@ -93,7 +93,7 @@ async def test_always_allow_covers_the_same_action_for_the_rest_of_the_request()
 
 def test_an_always_tick_names_what_it_covers():
     """SPEC §5.3: an open card's tick reads "Always allow for this topic for <site>"; the words are the app's."""
-    from aha_local.approvals import Pending, card
+    from sha_local.approvals import Pending, card
 
     p = Pending("ab12", None, "action", "Open fedex.com?", [], None, None, always=True, always_for="fedex.com")
     assert card(p)["always"] is True and card(p)["always_for"] == "fedex.com"

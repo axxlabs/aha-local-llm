@@ -12,10 +12,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from aha_local import actions, context, topics
-from aha_local.tools import background, guard
-from aha_local.tools.background import Runner
-from aha_local.tools.registry import TaskState, ToolContext
+from sha_local import actions, context, topics
+from sha_local.tools import background, guard
+from sha_local.tools.background import Runner
+from sha_local.tools.registry import TaskState, ToolContext
 
 from .conftest import person, settle
 

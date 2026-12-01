@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import base64
 
-from aha_local.items import Image
+from sha_local.items import Image
 
 from .conftest import person, settle
 

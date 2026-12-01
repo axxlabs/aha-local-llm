@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from aha_local.policy.addresses import key
-from aha_local.policy.browser import classify, form_for, offered
-from aha_local.policy.gate import Action, Facts, decide
-from aha_local.policy.urls import check_url, site_of
+from sha_local.policy.addresses import key
+from sha_local.policy.browser import classify, form_for, offered
+from sha_local.policy.gate import Action, Facts, decide
+from sha_local.policy.urls import check_url, site_of
 
 
 def gate(name, args, page="shop.example", **facts):
@@ -141,7 +141,7 @@ def test_forms_carry_the_real_values_and_edits_land_in_the_arguments():
 
 
 def test_targets_are_normalised_and_labels_come_from_the_page():
-    from aha_local.tools.browser_page import element_label, normalise_targets
+    from sha_local.tools.browser_page import element_label, normalise_targets
 
     assert normalise_targets({"target": "[ref=e23]", "text": "x"}) == {"target": "e23", "text": "x"}
     assert normalise_targets({"fields": [{"target": "ref=e5", "value": "a"}]})["fields"][0]["target"] == "e5"
@@ -155,7 +155,7 @@ def test_targets_are_normalised_and_labels_come_from_the_page():
 
 
 def test_label_found_in_a_snapshot_cut_to_fit():
-    from aha_local.tools.browser_page import YAML_BLOCK, element_label
+    from sha_local.tools.browser_page import YAML_BLOCK, element_label
 
     text = '### Snapshot\n```yaml\n- searchbox "Search Wikipedia" [ref=e23]\n- link "x" [ref=e24]\n[… snapshot cut'
     assert element_label(YAML_BLOCK.search(text).group(1), "e23") == "Search Wikipedia"
@@ -169,14 +169,14 @@ AUDIT_WORDS = re.compile(
 def test_the_model_never_hears_about_cards_or_trust():
     """SPEC §5.1: prompts and tool descriptions say nothing of cards, approvals or trust."""
 
-    root = Path(__file__).parents[1] / "aha_local"
+    root = Path(__file__).parents[1] / "sha_local"
     files = [*(root / "prompts").rglob("*.md"), *(root / "skills").glob("*.md")]
     assert len(files) > 10
     for f in files:
         found = AUDIT_WORDS.findall(f.read_text())
         assert not found, (f.name, found)
-    from aha_local.tools import background, calendar, guard, mail, memory, registry, web
-    from aha_local.tools.browser import HARNESS_TOOLS
+    from sha_local.tools import background, calendar, guard, mail, memory, registry, web
+    from sha_local.tools.browser import HARNESS_TOOLS
 
     reg = registry.Registry()
     for m in (background, calendar, mail, memory, web):
@@ -192,7 +192,7 @@ def test_the_model_never_hears_about_cards_or_trust():
 def test_typing_into_a_message_box_is_a_send_on_any_site():
     """SPEC §5.2 rule 2: told by the field's own label on the page, not by a list of sites (seen: LinkedIn's
     messages went unsigned)."""
-    from aha_local.policy.browser import sends_message
+    from sha_local.policy.browser import sends_message
 
     for labels in (
         ["Type a message"],
@@ -214,9 +214,9 @@ def test_chats_are_user_driven():
     """SPEC §5.2 "Chats are user-driven": a message on any site, and anything typed on a chat site, is a card every
     time, with no "always" or trust unless the page named the chat; the open chat's name is cleaned to one short
     printable line."""
-    from aha_local.policy import chats
-    from aha_local.policy.gate import Action, Facts, decide
-    from aha_local.tools import guard, trust
+    from sha_local.policy import chats
+    from sha_local.policy.gate import Action, Facts, decide
+    from sha_local.tools import guard, trust
 
     for action in (Action("send", "linkedin.com"), Action("send", "whatsapp.com"), Action("type", "whatsapp.com")):
         assert decide(action, Facts()).outcome == "card" and guard.allow_key(action) == ""
@@ -229,7 +229,7 @@ def test_chats_are_user_driven():
     )
     assert trust.dests(Action("send", "linkedin.com")) == []  # a reader's site: only a chat it read
     # its search box, by the page's own label, is ordinary typing: a tick, and the site's trust (2026-12-01)
-    from aha_local.policy.browser import classify
+    from sha_local.policy.browser import classify
 
     found = classify("browser_type", {"target": "e1", "text": "Sam"}, "whatsapp.com", ["Search contacts"])
     assert found.what == "search_box" and decide(found, Facts()).why == "type"
@@ -255,7 +255,7 @@ def test_chats_are_user_driven():
 
 def test_the_open_chat_is_checked_against_the_message_box():
     """policy/chats.resolve: the header's name, checked against the box's "Type a message to …" (real labels)."""
-    from aha_local.policy.chats import resolve
+    from sha_local.policy.chats import resolve
 
     box = ["Type a message to Haibo E"]
     assert resolve("whatsapp.com", "Haibo E", box) == "Haibo E"
@@ -268,7 +268,7 @@ def test_the_open_chat_is_checked_against_the_message_box():
 def test_linkedin_messages_name_who_they_go_to():
     """2026-11-30: a LinkedIn message box (a pop-up or the messaging page) is read for its conversation: the header's
     name, and the profile when the header links to one, so trust is for that person, not anyone with the name."""
-    from aha_local.policy import chats
+    from sha_local.policy import chats
 
     code = chats.reader("linkedin.com", "e12")
     assert '"aria-ref=e12"' in code and ".msg-overlay-conversation-bubble" in code
@@ -279,8 +279,8 @@ def test_linkedin_messages_name_who_they_go_to():
     assert chats.named({"chat": "Sam Y", "profile": "../evil?x"}) == ("Sam Y", "")  # not a profile: the name alone
     assert chats.named({"chat": "New message"}) == ("", "") == chats.named({})  # a compose: no one yet
     # The profile id is in the trust key, so a namesake is someone else; Security and the card show the name
-    from aha_local.policy.gate import Action
-    from aha_local.tools import guard, trust
+    from sha_local.policy.gate import Action
+    from sha_local.tools import guard, trust
 
     rachel = Action("send", "linkedin.com", chat="Rachel Hu", chat_id="ACoAABao-BBtR74")
     namesake = Action("send", "linkedin.com", chat="Rachel Hu", chat_id="ACoXYZ")

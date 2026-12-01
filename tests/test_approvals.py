@@ -5,26 +5,26 @@
 import asyncio
 import json
 
-from aha_local.tools.registry import Tool, params
+from sha_local.tools.registry import Tool, params
 
 from .conftest import person, say, settle
 
 
 def add_typing_tool(registry, ran: list):
     """A stand-in for a browser tool that needs approval, with the same flow."""
-    from aha_local.policy.browser import form_for
+    from sha_local.policy.browser import form_for
 
     async def handler(args, ctx):
         form = form_for("browser_fill_form", args, "example.com")
         d = await ctx.approvals.ask(ctx.account, "action", form.title, form.fields)
         if d.reason == "expired":
-            from aha_local.tools.registry import ToolResult
+            from sha_local.tools.registry import ToolResult
 
             return ToolResult("", error=True, kind="expired")
-        from aha_local.tools.registry import ToolResult
+        from sha_local.tools.registry import ToolResult
 
         if not d.approved:
-            from aha_local.tools import guard
+            from sha_local.tools import guard
 
             return guard.stopped(d)
         final = form.apply("browser_fill_form", args, d.values)

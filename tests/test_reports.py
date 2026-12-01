@@ -5,8 +5,8 @@ the person saw the draft."""
 
 import asyncio
 
-from aha_local import reports
-from aha_local.protocol import Report, ReportResult
+from sha_local import reports
+from sha_local.protocol import Report, ReportResult
 
 from .test_channel import Rig
 
@@ -27,7 +27,7 @@ def transcript() -> list[dict]:
             "kind": "item",
             "item": {
                 "t": "msg",
-                "role": "aha",
+                "role": "sha",
                 "text": "It timed out.",
                 "seq": 3,
                 "ts": 3,

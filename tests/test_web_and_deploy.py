@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from aha_local.tools import web
-from aha_local.tools.registry import TaskState
+from sha_local.tools import web
+from sha_local.tools.registry import TaskState
 
 
 @pytest.fixture
@@ -85,7 +85,7 @@ def browser_ctx(ctx, status):
 
 
 async def test_fetch_says_what_it_is():
-    assert web.HEADERS["User-Agent"].startswith("Aha/") and "Chrome" not in web.HEADERS["User-Agent"]
+    assert web.HEADERS["User-Agent"].startswith("Sha/") and "Chrome" not in web.HEADERS["User-Agent"]
     assert "text/html" in web.HEADERS["Accept"] and web.HEADERS["Accept-Language"]
 
 
@@ -121,7 +121,7 @@ async def test_a_browser_http_error_is_reported_plainly(ctx, monkeypatch):
 def test_browser_results_flag_http_errors():
     import mcp.types as mt
 
-    from aha_local.tools.browser_page import to_result
+    from sha_local.tools.browser_page import to_result
 
     page = "### Page\n- Page URL: https://x.example\n- HTTP status: 503\n### Snapshot\n…"
     r = to_result(mt.CallToolResult(content=[mt.TextContent(type="text", text=page)], isError=False))
@@ -132,23 +132,23 @@ def test_browser_results_flag_http_errors():
 
 def test_the_browser_looks_like_a_persons(tmp_path, monkeypatch):
     """SPEC §3.4 "Looking like a person's browser", test 20: headed, its own User-Agent, the household's ways."""
-    from aha_local import cli
-    from aha_local.config import Config
+    from sha_local import cli
+    from sha_local.config import Config
 
     root = Path(__file__).resolve().parents[1]
-    unit = (root / "deploy/quadlet/aha-browser.container").read_text()
+    unit = (root / "deploy/quadlet/sha-browser.container").read_text()
     assert "Image=@BROWSER_IMAGE@" in unit
     base = (root / "deploy/browser/Containerfile").read_text()
     assert "FROM mcr.microsoft.com/playwright/mcp@sha256:" in base and "gocryptfs" in base
     entry = json.loads(re.search(r"^Entrypoint=(.+)$", unit, re.M).group(1))
-    assert entry == ["/usr/bin/tini", "-s", "--", "/etc/aha-browser/start.sh"]
+    assert entry == ["/usr/bin/tini", "-s", "--", "/etc/sha-browser/start.sh"]
     start = (root / "deploy/browser/start.sh").read_text()
-    assert 'exec xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/aha-browser/supervisor.mjs' in start
+    assert 'exec xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/sha-browser/supervisor.mjs' in start
     assert "--headless" not in start  # headed, in a virtual display; one browser per person (SPEC §3.4)
     supervisor = (root / "deploy/browser/supervisor.mjs").read_text()
     for flag in ("--headless", "--user-agent", "--viewport-size", "--shared-browser-context"):
         assert flag not in supervisor, flag
-    assert '"--config", "/etc/aha-browser/config.json"' in supervisor
+    assert '"--config", "/etc/sha-browser/config.json"' in supervisor
 
     monkeypatch.setattr(cli, "HOME_DATA", tmp_path / "data")
     config = Config(
@@ -159,16 +159,16 @@ def test_the_browser_looks_like_a_persons(tmp_path, monkeypatch):
     assert launch["headless"] is False and launch["ignoreDefaultArgs"] == ["--enable-automation"]
     assert "--disable-blink-features=AutomationControlled" in launch["args"] and "--lang=pt-PT" in launch["args"]
     assert context == {"locale": "pt-PT", "timezoneId": "Europe/Lisbon", "viewport": None}
-    assert browser_config["initScript"] == ["/etc/aha-browser/init.js"]
-    rendered = cli.render_units(config)["aha-browser.container"]
+    assert browser_config["initScript"] == ["/etc/sha-browser/init.js"]
+    rendered = cli.render_units(config)["sha-browser.container"]
     assert "Environment=TZ=Europe/Lisbon" in rendered and "Environment=LANG=pt_PT.UTF-8" in rendered
-    assert f"Volume={cli.BROWSER_CONFIG}:/etc/aha-browser/config.json:ro" in rendered
+    assert f"Volume={cli.BROWSER_CONFIG}:/etc/sha-browser/config.json:ro" in rendered
     init = (root / "deploy/browser/init.js").read_text()
     assert "SPDX-License-Identifier: AGPL-3.0-or-later" in init and "new Proxy" in init
 
 
 def test_the_browser_language_comes_from_the_computer(monkeypatch):
-    from aha_local.config import host_language, language_tag
+    from sha_local.config import host_language, language_tag
 
     assert language_tag("en_GB.UTF-8") == "en-GB" and language_tag("pt-br") == "pt-BR" and language_tag("de") == "de"
     assert language_tag("nonsense; rm -rf") == "en-GB"
@@ -181,28 +181,28 @@ def test_the_browser_language_comes_from_the_computer(monkeypatch):
 
 
 def test_units_render_with_sandboxing(tmp_path, monkeypatch):
-    from aha_local import cli
-    from aha_local.config import Config
+    from sha_local import cli
+    from sha_local.config import Config
 
     monkeypatch.setattr(cli, "HOME_DATA", tmp_path / "data")
     config = Config(
-        gateway_url="unix:/run/user/1000/aha-gateway/gateway.sock",
+        gateway_url="unix:/run/user/1000/sha-gateway/gateway.sock",
         gateway_pin="x",
         models_dir=tmp_path / "models",
     )
     units = cli.render_units(config)
-    llm = units["aha-llm.container"]
-    assert "Network=aha-internal.network" in llm and "aha-egress" not in llm
+    llm = units["sha-llm.container"]
+    assert "Network=sha-internal.network" in llm and "sha-egress" not in llm
     assert "DropCapability=ALL" in llm and "ReadOnly=true" in llm
-    agent = units["aha-agent.container"]
-    assert "Network=aha-internal.network" in agent and "Network=aha-egress.network" in agent
+    agent = units["sha-agent.container"]
+    assert "Network=sha-internal.network" in agent and "Network=sha-egress.network" in agent
     assert "/documents" not in agent
-    assert "Volume=/run/user/1000/aha-gateway:/run/user/1000/aha-gateway" in agent
-    assert "Internal=true" in units["aha-internal.network"]
+    assert "Volume=/run/user/1000/sha-gateway:/run/user/1000/sha-gateway" in agent
+    assert "Internal=true" in units["sha-internal.network"]
     # The data key: unsealed by systemd into the unit's credentials folder, mounted read-only (SPEC §3.8.1).
     assert f"LoadCredentialEncrypted=data-key:{cli.DATA_KEY_CRED}" in agent
-    assert "Volume=%d/data-key:/run/aha/data-key:ro" in agent
-    assert "AHA_DATA_KEY" not in agent and "Environment" not in agent
+    assert "Volume=%d/data-key:/run/sha/data-key:ro" in agent
+    assert "SHA_DATA_KEY" not in agent and "Environment" not in agent
     for text in units.values():
         assert not re.search(r"@[A-Z_]+@", text)
 
@@ -211,7 +211,7 @@ def test_every_source_file_carries_the_licence_header():
     root = Path(__file__).resolve().parents[1]
     missing = [
         str(f)
-        for d in ("aha_local", "tests")
+        for d in ("sha_local", "tests")
         for f in (root / d).rglob("*.py")
         if "SPDX-License-Identifier: AGPL-3.0-or-later" not in f.read_text()
     ]

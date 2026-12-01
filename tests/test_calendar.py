@@ -11,11 +11,11 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from aha_local import messages
-from aha_local.approvals import Decision
-from aha_local.policy.gate import Action, Facts, decide
-from aha_local.tools import calendar
-from aha_local.tools import google as gapi
+from sha_local import messages
+from sha_local.approvals import Decision
+from sha_local.policy.gate import Action, Facts, decide
+from sha_local.tools import calendar
+from sha_local.tools import google as gapi
 
 from .test_mail import FakeApprovals, call, ctx_for, two  # noqa: F401  (the fixture)
 
@@ -189,7 +189,7 @@ async def test_a_connection_from_before_the_calendar_says_to_connect_again(monke
     gapi._tokens.clear()
     fe, _ = two
     result = await call("calendar_list", {"start": "2026-11-26"}, ctx_for(fe, config))
-    assert result.error and "aha mail connect" in result.text and "again" in result.text
+    assert result.error and "sha mail connect" in result.text and "again" in result.text
 
 
 def test_calendar_changes_are_sends():
@@ -262,9 +262,9 @@ def test_the_context_gives_today_with_its_weekday_and_no_list_of_days(tmp_path):
     import datetime as dt
     from zoneinfo import ZoneInfo
 
-    from aha_local import context
-    from aha_local.accounts import Accounts
-    from aha_local.vault import Vault
+    from sha_local import context
+    from sha_local.accounts import Accounts
+    from sha_local.vault import Vault
 
     acct = Accounts(Vault(tmp_path, os.urandom(32))).create("Fe")
     now = dt.datetime(2026, 11, 24, 15, 0, tzinfo=ZoneInfo("Europe/London"))  # a Tuesday
@@ -273,7 +273,7 @@ def test_the_context_gives_today_with_its_weekday_and_no_list_of_days(tmp_path):
     assert "next 14 days" not in block and "Wed 25/11/2026" not in block
 
 
-async def test_every_event_aha_creates_is_signed_in_its_notes(cal, two, config):  # noqa: F811
+async def test_every_event_sha_creates_is_signed_in_its_notes(cal, two, config):  # noqa: F811
     fe, _ = two
     approvals = FakeApprovals()  # declines: only the card matters here
     await calendar.calendar_add({"title": "Dentist", "start": "2026-11-30 09:00"}, ctx_for(fe, config, approvals))
@@ -298,7 +298,7 @@ def test_an_event_line_says_the_persons_own_answer():
     """2026-12-01: declined events were listed as if the person were going."""
     from zoneinfo import ZoneInfo
 
-    from aha_local.tools.calendar import describe
+    from sha_local.tools.calendar import describe
 
     tz = ZoneInfo("Europe/London")
     when = {"start": {"date": "2026-12-02"}, "end": {"date": "2026-12-03"}}

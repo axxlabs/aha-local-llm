@@ -5,7 +5,7 @@
 // A browser keeps everything a site stores (cookies, IndexedDB with its WebCrypto keys, service workers, caches)
 // only in its profile folder: an exported copy loses what can't be exported (seen: WhatsApp Web unlinked after
 // every restart, its keys gone). So each person gets a Playwright MCP of their own with `--user-data-dir` under
-// /profiles, the person's folder inside the encrypted mount (gocryptfs, unlocked by aha-profiles.service). The
+// /profiles, the person's folder inside the encrypted mount (gocryptfs, unlocked by sha-profiles.service). The
 // agent asks this supervisor, on the browser's own network, which port a person's browser listens on.
 //
 //   POST /start  {"id": "<account id>"}      → {"port": N}   starts it if needed (id "probe": no profile, for
@@ -24,9 +24,9 @@ const browsers = new Map(); // id → { port, child, ready }
 const freePorts = [];
 let nextPort = FIRST_PORT;
 
-// The browsers never open aha's own services: the search, the model, this supervisor, each other.
-const BLOCKED = ["http://aha-llm:8081", "http://aha-browser:8930"]
-  .concat(Array.from({ length: 32 }, (_, i) => `http://aha-browser:${FIRST_PORT + i}`))
+// The browsers never open sha's own services: the search, the model, this supervisor, each other.
+const BLOCKED = ["http://sha-llm:8081", "http://sha-browser:8930"]
+  .concat(Array.from({ length: 32 }, (_, i) => `http://sha-browser:${FIRST_PORT + i}`))
   .join(";");
 
 function args(id, port) {
@@ -34,8 +34,8 @@ function args(id, port) {
   return [
     "/app/cli.js",
     "--browser", "chromium", "--no-sandbox",
-    "--config", "/etc/aha-browser/config.json",
-    "--host", "0.0.0.0", "--port", String(port), "--allowed-hosts", `aha-browser:${port}`,
+    "--config", "/etc/sha-browser/config.json",
+    "--host", "0.0.0.0", "--port", String(port), "--allowed-hosts", `sha-browser:${port}`,
     "--caps", "vision", "--image-responses", "allow",
     "--blocked-origins", BLOCKED,
     ...own,
@@ -131,4 +131,4 @@ for (const sig of ["SIGTERM", "SIGINT"]) {
   });
 }
 
-server.listen(8930, "0.0.0.0", () => console.log("aha browser supervisor on :8930"));
+server.listen(8930, "0.0.0.0", () => console.log("sha browser supervisor on :8930"));

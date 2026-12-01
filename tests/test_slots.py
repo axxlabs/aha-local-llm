@@ -8,7 +8,7 @@ import json
 
 import httpx
 
-from aha_local.llm import LLM, Slots
+from sha_local.llm import LLM, Slots
 
 
 def test_each_person_keeps_a_slot_and_the_oldest_message_gives_it_up():

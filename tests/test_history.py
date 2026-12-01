@@ -9,11 +9,11 @@ import json
 import os
 import time
 
-from aha_local import context
-from aha_local.accounts import Accounts
-from aha_local.e2e import crypto as c
-from aha_local.protocol import E2E
-from aha_local.vault import Vault
+from sha_local import context
+from sha_local.accounts import Accounts
+from sha_local.e2e import crypto as c
+from sha_local.protocol import E2E
+from sha_local.vault import Vault
 
 from .test_channel import Rig
 
@@ -36,7 +36,7 @@ def old_item(acct, text: str, days_ago: float) -> None:
             "kind": "item",
             "item": {
                 "t": "msg",
-                "role": "aha",
+                "role": "sha",
                 "text": text,
                 "seq": acct.next_seq(),
                 "ts": int(time.time() - days_ago * DAY),
@@ -103,7 +103,7 @@ def test_a_length_deletes_older_history_everywhere_on_the_computer(tmp_path):
 def test_a_topic_entry_replaces_its_earlier_one_and_quiet_old_topics_turns_leave(tmp_path):
     """SPEC §4.1, §5.4: each topic keeps one memory entry; turns are kept per topic: an active topic's always, a
     quiet one's for 30 days."""
-    from aha_local import topics
+    from sha_local import topics
 
     accounts = Accounts(Vault(tmp_path, os.urandom(32)))
     acct = accounts.create("Ana")
@@ -182,9 +182,9 @@ def test_every_fact_is_in_view_and_earlier_topics_are_searched(tmp_path):
     import asyncio
     from types import SimpleNamespace
 
-    from aha_local.tools import memory
-    from aha_local.tools.conversation import conversation_search
-    from aha_local.tools.registry import Registry
+    from sha_local.tools import memory
+    from sha_local.tools.conversation import conversation_search
+    from sha_local.tools.registry import Registry
 
     accounts = Accounts(Vault(tmp_path, os.urandom(32)))
     acct = accounts.create("Ana")
@@ -205,7 +205,7 @@ def test_the_date_comes_before_the_memory(tmp_path):
     """SPEC §4: the model reads every fact knowing what day it is."""
     import datetime as dt
 
-    from aha_local.tools import memory
+    from sha_local.tools import memory
 
     accounts = Accounts(Vault(tmp_path, os.urandom(32)))
     acct = accounts.create("Ana")

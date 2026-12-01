@@ -5,8 +5,8 @@
 import asyncio
 from types import SimpleNamespace
 
-from aha_local import context, messages, topics
-from aha_local.tools.registry import Tool, ToolResult, params
+from sha_local import context, messages, topics
+from sha_local.tools.registry import Tool, ToolResult, params
 
 from .conftest import person, say, settle
 
@@ -80,7 +80,7 @@ async def test_declined_memory_is_not_saved(agent, llm, chat, accounts):
 
 
 async def test_memories_are_per_account(agent, llm, chat, accounts):
-    from aha_local.tools import memory
+    from sha_local.tools import memory
 
     fe = person(accounts)
     other = accounts.create("Ana")
@@ -168,7 +168,7 @@ async def test_each_task_leaves_its_topic_memory_and_a_new_topic_starts_from_mem
 
     msgs = context.build(acct, [], "Europe/London", "Home", 100_000, topic=entry["n"] + 1)  # another topic
     assert "H01ABC123" not in str(msgs) and "where is my parcel?" not in str(msgs)  # neither in every request
-    from aha_local.tools.conversation import conversation_search
+    from sha_local.tools.conversation import conversation_search
 
     found = await conversation_search({"query": "evri tracking"}, SimpleNamespace(account=acct))
     assert "Evri parcel" in found.text and "H01ABC123" in found.text and f"topic {entry['n']}" in found.text
@@ -178,7 +178,7 @@ async def test_commands(agent, llm, chat, accounts):
     """Two commands: stop and help. The rest is in the app's Settings (2026-11-26)."""
     await say(agent, "help")
     assert "**stop**" in chat.texts()[-1]
-    assert "Open source (AGPL-3.0): https://github.com/axxlabs/aha-local-llm" in chat.texts()[-1]
+    assert "Open source (AGPL-3.0): https://github.com/axxlabs/sha-local-llm" in chat.texts()[-1]
     await say(agent, "stop")
     assert chat.texts()[-1] == "Nothing is running."
     llm.answer("You haven't saved anything yet.")
@@ -313,8 +313,8 @@ async def test_typing_ends_before_the_answer_and_stays_off_while_the_topic_is_wr
 
 async def test_a_messages_details_are_its_tasks_model_calls_and_tools(agent, llm, chat, accounts):
     """A request's Details (SPEC §3.8): each model call, with its thinking and timing, and each tool, tagged by task."""
-    from aha_local.e2e.channel import trace
-    from aha_local.llm import Reply
+    from sha_local.e2e.channel import trace
+    from sha_local.llm import Reply
 
     llm.call("current_time")
     llm.script.append(Reply("It's noon.", reasoning="The tool said 12:00.", ms=850, timings={"prompt_n": 30}))
@@ -326,10 +326,10 @@ async def test_a_messages_details_are_its_tasks_model_calls_and_tools(agent, llm
     assert model[1]["reasoning"] == "The tool said 12:00." and model[1]["ms"] == 850
     task = model[0]["task"]
     assert all(r.get("task") == task for r in records if r["kind"] in ("model", "tool", "out", "answer"))
-    from aha_local.accounts import TASK
+    from sha_local.accounts import TASK
 
     assert TASK.get() is None  # only inside the task
-    sent = {"kind": "item", "item": {"t": "msg", "role": "aha", "seq": 7, "text": "It's noon."}, "task": task}
+    sent = {"kind": "item", "item": {"t": "msg", "role": "sha", "seq": 7, "text": "It's noon."}, "task": task}
     events = trace([*records, sent], 7)
     assert [e["kind"] for e in events] == ["model", "tool", "model", "answer", "item"]
     assert "task" not in events[0] and events[-1]["text"] == "It's noon."
@@ -337,11 +337,11 @@ async def test_a_messages_details_are_its_tasks_model_calls_and_tools(agent, llm
     assert len(trace([*records, sent], 7, budget=600)) == 5  # shortened to fit, never dropped
 
 
-async def test_whoever_has_a_task_running_hears_when_aha_restarts(accounts):
+async def test_whoever_has_a_task_running_hears_when_sha_restarts(accounts):
     """A task cut short by a restart isn't a mystery; nobody else is told (SPEC §3.3)."""
     from types import SimpleNamespace
 
-    from aha_local.service import Service
+    from sha_local.service import Service
 
     fe, hb = person(accounts), accounts.create("Hb")
     accounts.create("Idle")
@@ -360,7 +360,7 @@ async def test_whoever_has_a_task_running_hears_when_aha_restarts(accounts):
 
 async def test_the_model_is_one_at_a_time_and_a_waiting_person_is_told_they_are_queued():
     """SPEC §3.3: while another person's request runs, the app shows "waiting its turn", not "working"."""
-    from aha_local.llm import LLM, Slots
+    from sha_local.llm import LLM, Slots
 
     llm = LLM("http://llm", "m")
     llm.slots = Slots(0, {})  # no server to ask for its slots here
@@ -415,7 +415,7 @@ async def test_by_default_cards_and_tasks_wait_for_the_person_however_long(agent
 async def test_stop_drops_everything_that_was_waiting_for_the_task(agent, llm, chat, accounts):
     """Seen in review: Stop dropped the waiting messages but not a waiting photo, which then went with the next,
     unrelated request. One session per person, reset as a whole."""
-    from aha_local.items import Image
+    from sha_local.items import Image
 
     fe = person(accounts)
     release = asyncio.Event()
@@ -465,7 +465,7 @@ async def test_stop_says_stopped_in_the_stopped_runs_topic_never_outside_one(age
 
 async def test_a_topic_says_how_full_its_latest_request_got(agent, llm, chat, accounts):
     """SPEC §7.4 "Context used": the last model call's prompt tokens over the window, in percent, on the topic."""
-    from aha_local.llm import Reply
+    from sha_local.llm import Reply
 
     fe = person(accounts)
     window = agent.config.context_tokens
@@ -545,7 +545,7 @@ async def test_a_later_request_sees_an_earlier_ones_thinking_and_tool_calls(agen
     find that out?", the model said it had made up a date it had found in an email. They come as the chat's own
     tool calls, before the answer and never in its message: a record block after the answer was copied by the
     model into an answer the person saw."""
-    from aha_local.llm import Reply, ToolCall
+    from sha_local.llm import Reply, ToolCall
 
     llm.script.append(
         Reply(

@@ -10,7 +10,7 @@ import io
 import pytest
 from PIL import Image as Pil
 
-from aha_local import documents
+from sha_local import documents
 
 
 def pdf(*pages: str) -> bytes:

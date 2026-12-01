@@ -13,11 +13,11 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from aha_local.approvals import Decision
-from aha_local.config import Config
-from aha_local.tools import calendar, mail, web
-from aha_local.tools import google as gapi
-from aha_local.tools.registry import Registry, TaskState, ToolContext
+from sha_local.approvals import Decision
+from sha_local.config import Config
+from sha_local.tools import calendar, mail, web
+from sha_local.tools import google as gapi
+from sha_local.tools.registry import Registry, TaskState, ToolContext
 
 from .conftest import person
 
@@ -208,7 +208,7 @@ async def test_without_a_connection_the_tools_say_how_to_connect(google, account
         await call("email_search", {"query": "x"}, ctx),
         await mail.email_send({"to": "a@example.com", "body": "hi"}, ctx),
     ):
-        assert result.error and "aha mail connect" in result.text and "whoever set up sha" in result.text
+        assert result.error and "sha mail connect" in result.text and "whoever set up sha" in result.text
     assert not google.requests
 
 
@@ -450,4 +450,4 @@ async def test_without_the_permission_it_says_to_connect_again(google, two, conf
     google.read_only = True
     approvals = FakeApprovals(Decision(True))
     result = await mail.email_change({"ids": "m1fe0001", "change": "archive"}, ctx_for(two[0], config, approvals))
-    assert result.error and "aha mail connect" in result.text
+    assert result.error and "sha mail connect" in result.text

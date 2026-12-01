@@ -1,5 +1,5 @@
 [project]
-name = "aha-local-llm"
+name = "sha-local-llm"
 version = "0.0.0"  # hot-staging: the version is the commit (SPEC §10.2)
 description = "sha, a self-hosted assistant: runs on your own computer; you talk to it from the sha app, end-to-end encrypted"
 license = "AGPL-3.0-or-later"
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-aha = "aha_local.cli:main"
+sha = "sha_local.cli:main"
 
 [dependency-groups]
 dev = [
@@ -33,7 +33,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["aha_local"]
+packages = ["sha_local"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

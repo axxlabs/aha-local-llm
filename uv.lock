@@ -9,7 +9,7 @@ resolution-markers = [
 ]
 
 [[package]]
-name = "aha-local-llm"
+name = "sha-local-llm"
 version = "0.0.0"
 source = { editable = "." }
 dependencies = [

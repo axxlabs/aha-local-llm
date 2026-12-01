@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-"""Write AHA-PQ v1 test vectors (SPEC §6.8) for aha-app: `uv run python scripts/make_vectors.py`.
+"""Write SHA-PQ v1 test vectors (SPEC §6.8) for sha-app: `uv run python scripts/make_vectors.py`.
 
 Pairing outputs are deterministic (fixed seeds); ratchet vectors record the receiver's state before each box
 and the expected plaintext, so another implementation can check decryption across ratchet steps, KEM steps,
@@ -12,16 +12,16 @@ import json
 import sys
 from pathlib import Path
 
-from aha_local.e2e import crypto as c
+from sha_local.e2e import crypto as c
 
-OUT = Path(__file__).resolve().parents[1] / "tests" / "vectors" / "aha_pq_v1.json"
+OUT = Path(__file__).resolve().parents[1] / "tests" / "vectors" / "sha_pq_v1.json"
 
 
 def seed(label: str, n: int = 32) -> bytes:
     out = b""
     i = 0
     while len(out) < n:
-        out += hashlib.sha256(f"aha-vector|{label}|{i}".encode()).digest()
+        out += hashlib.sha256(f"sha-vector|{label}|{i}".encode()).digest()
         i += 1
     return out[:n]
 
@@ -108,7 +108,7 @@ def push() -> dict:
 
 
 def main() -> None:
-    vectors = {"version": "AHA-PQ-v1", "pairing": pairing(), "ratchet": ratchet(), "push": push()}
+    vectors = {"version": "SHA-PQ-v1", "pairing": pairing(), "ratchet": ratchet(), "push": push()}
     OUT.write_text(json.dumps(vectors, indent=1, ensure_ascii=False) + "\n")
     print(f"wrote {OUT} ({len(vectors['ratchet'])} ratchet steps)", file=sys.stderr)
 

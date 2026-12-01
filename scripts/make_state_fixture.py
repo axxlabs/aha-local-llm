@@ -9,7 +9,7 @@ changed, and the change needs migration code that reads the old one.
 import json
 from pathlib import Path
 
-from aha_local.e2e import crypto as c
+from sha_local.e2e import crypto as c
 
 identity, offer, device = c.ComputerIdentity.generate(), c.PairingOffer.new(), c.DeviceKeys.generate()
 msg, dpk, kept = c.device_finish(c.computer_bundle(identity, offer), identity.fingerprint(), offer.psk, device)

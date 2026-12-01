@@ -1,0 +1,33 @@
+# The agent: the only container on both networks. Holds the data volume; no other host folders.
+[Unit]
+Description=sha agent
+Wants=sha-llm.service sha-browser.service
+After=sha-llm.service sha-browser.service
+
+[Container]
+ContainerName=sha-agent
+Image=@AGENT_IMAGE@
+Network=sha-internal.network
+Network=sha-egress.network
+SecurityLabelDisable=true
+# The GPU, only to read its load and temperature with nvidia-smi for the app's header (SPEC §7.4 "Live
+# diagnostics"); the model runs in sha-llm.
+AddDevice=nvidia.com/gpu=all
+DropCapability=ALL
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp
+Volume=@DATA@:/data
+Volume=@CONFIG@:/config/config.toml:ro
+# The data key (SPEC §3.8.1): systemd unseals it into this unit's private in-memory credentials folder (%d).
+Volume=%d/data-key:/run/sha/data-key:ro
+@GATEWAY_VOLUME@
+PodmanArgs=--memory=2g --pids-limit=256
+
+[Service]
+LoadCredentialEncrypted=data-key:@DATA_KEY_CRED@
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

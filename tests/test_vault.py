@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from aha_local.e2e.channel import load_or_create_identity
-from aha_local.vault import LOG, RestError, Vault, load_or_create_instance_key, parse_recovery_code, recovery_code
+from sha_local.e2e.channel import load_or_create_identity
+from sha_local.vault import LOG, RestError, Vault, load_or_create_instance_key, parse_recovery_code, recovery_code
 
 from .conftest import person, say, settle
 

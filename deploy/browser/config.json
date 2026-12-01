@@ -18,6 +18,6 @@
       "timezoneId": "@TIMEZONE@",
       "viewport": null
     },
-    "initScript": ["/etc/aha-browser/init.js"]
+    "initScript": ["/etc/sha-browser/init.js"]
   }
 }

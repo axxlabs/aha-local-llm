@@ -6,10 +6,10 @@ import json
 
 import mcp.types as mt
 
-from aha_local import messages
-from aha_local.approvals import Decision
-from aha_local.tools import whatsapp
-from aha_local.tools.registry import TaskState, ToolContext
+from sha_local import messages
+from sha_local.approvals import Decision
+from sha_local.tools import whatsapp
+from sha_local.tools.registry import TaskState, ToolContext
 
 from .conftest import person
 from .test_mail import FakeApprovals

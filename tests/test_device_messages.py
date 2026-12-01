@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from aha_local.e2e.channel import HANDLERS
+from sha_local.e2e.channel import HANDLERS
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = json.loads((HERE / "vectors" / "device_messages.json").read_text())
-SRC = HERE.parent / "aha_local"
+SRC = HERE.parent / "sha_local"
 
 
 def test_every_device_message_has_one_handler():
@@ -25,7 +25,7 @@ def test_the_computer_sends_only_listed_messages():
 
 
 def test_the_apps_copy_is_the_same():
-    app = HERE.parents[1] / "aha-app" / "test" / "vectors" / "device_messages.json"
+    app = HERE.parents[1] / "sha-app" / "test" / "vectors" / "device_messages.json"
     if not app.exists():
-        pytest.skip("aha-app not checked out next to aha-local-llm")
+        pytest.skip("sha-app not checked out next to sha-local-llm")
     assert json.loads(app.read_text()) == SCHEMA

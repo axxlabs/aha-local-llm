@@ -12,14 +12,14 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from aha_local import actions
-from aha_local.accounts import Accounts
-from aha_local.certs import issue_cert, new_key, public_b64
-from aha_local.e2e import crypto as c
-from aha_local.e2e.channel import Channel
-from aha_local.protocol import E2E, CertIssued, CertRequest, DeviceStatus, Pair, Push
-from aha_local.tools import google as gapi
-from aha_local.vault import Vault
+from sha_local import actions
+from sha_local.accounts import Accounts
+from sha_local.certs import issue_cert, new_key, public_b64
+from sha_local.e2e import crypto as c
+from sha_local.e2e.channel import Channel
+from sha_local.protocol import E2E, CertIssued, CertRequest, DeviceStatus, Pair, Push
+from sha_local.tools import google as gapi
+from sha_local.vault import Vault
 
 
 class FakeAgent:
@@ -66,7 +66,7 @@ class FakeBrowser(actions.Browser):
         return sorted(self.agent.remembered.get(account.id, set()))
 
     async def forget_site(self, account, site, via):
-        from aha_local.tools import signins
+        from sha_local.tools import signins
 
         name = signins.site_name(site)
         known = name in self.agent.remembered.get(account.id, set())
@@ -299,7 +299,7 @@ async def test_revoking_another_device(tmp_path):
     await phone.send({"t": "revoke_device", "device": laptop.dev})
     acct = rig.accounts.find("Ana")
     assert list(acct.devices) == [phone.dev]
-    from aha_local.protocol import Revoke
+    from sha_local.protocol import Revoke
 
     assert rig.take(Revoke) == [Revoke(dev=laptop.dev)]
     await laptop.send({"t": "say", "text": "still here?"})
@@ -308,7 +308,7 @@ async def test_revoking_another_device(tmp_path):
 
 async def test_settings_show_and_forget_what_the_browser_remembers(tmp_path):
     """Settings → Your browser (SPEC §7.4): the sites, Forget one, Clear browser data."""
-    from aha_local.tools import signins
+    from sha_local.tools import signins
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
@@ -349,7 +349,7 @@ class FakeModelServer:
 
 async def test_settings_choose_the_households_model(tmp_path):
     """Settings → Model (SPEC §3.2): offered when the model server lists it, kept, and loaded at once."""
-    from aha_local.models import ModelChoice
+    from sha_local.models import ModelChoice
 
     rig = Rig(tmp_path)
     llm = FakeModelServer(["qwen3.6-35b", "qwen3.5-9b"])
@@ -379,7 +379,7 @@ async def test_settings_choose_the_households_model(tmp_path):
 
 async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memories(tmp_path):
     """SPEC §5.7 and §5.4: set only by the person, from Security and Settings."""
-    from aha_local.tools import memory, trust
+    from sha_local.tools import memory, trust
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
@@ -471,7 +471,7 @@ def test_short_fingerprint_is_what_people_compare():
 
 def test_a_reply_never_outgrows_a_message():
     """Seen 2026-11-22: a sync with many card screenshots was over the 2 MB limit, so a device couldn't sync."""
-    from aha_local.e2e.channel import fit
+    from sha_local.e2e.channel import fit
 
     shot = {"mime": "image/jpeg", "b64": "A" * 300_000}
     items = [{"seq": i, "t": "approval", "title": f"card {i}", "image": shot} for i in range(1, 11)]
@@ -519,7 +519,7 @@ async def test_settings_show_and_disconnect_the_persons_email(tmp_path, monkeypa
 async def test_a_message_goes_to_the_open_topic_or_starts_a_new_one(tmp_path):
     """Routing (SPEC §4.1): the topic open in the app gets the message; with every topic collapsed (no topic, or
     one that doesn't exist), a new topic starts. The echo carries its topic."""
-    from aha_local import topics
+    from sha_local import topics
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
@@ -541,7 +541,7 @@ async def test_a_message_goes_to_the_open_topic_or_starts_a_new_one(tmp_path):
 async def test_items_published_while_a_run_works_belong_to_its_topic(tmp_path):
     """Every chat item carries the topic it happened in (SPEC §4.1); a topic change reaches the app as a `topic`
     item."""
-    from aha_local import topics
+    from sha_local import topics
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
@@ -567,7 +567,7 @@ async def test_one_persons_slow_message_doesnt_hold_up_anothers(tmp_path, monkey
     answered while a background check stopped held up everyone's messages for up to 10 seconds."""
     import asyncio
 
-    from aha_local.e2e import channel as ch
+    from sha_local.e2e import channel as ch
 
     rig = Rig(tmp_path)
     _, ana = await rig.pair("Ana")
@@ -622,7 +622,7 @@ async def test_diagnostics_go_only_to_a_device_showing_the_app_and_only_when_cha
 
 async def test_clear_history_deletes_every_topic_and_what_it_checked_on(tmp_path):
     """Clear history (SPEC §3.8.1): the topics go too, with their schedules; numbers carry on."""
-    from aha_local import topics
+    from sha_local import topics
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
@@ -636,7 +636,7 @@ async def test_clear_history_deletes_every_topic_and_what_it_checked_on(tmp_path
 async def test_delete_topic_removes_its_messages_turns_and_memory_on_every_device(tmp_path):
     """Delete topic (SPEC §4.1): the person's own action; its items, turns and memory entry go, and every device is
     told with a `topic` item "deleted"."""
-    from aha_local import context, topics
+    from sha_local import context, topics
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
@@ -663,7 +663,7 @@ async def test_delete_topic_removes_its_messages_turns_and_memory_on_every_devic
 
 async def test_seen_only_moves_on_and_every_device_gets_it(tmp_path):
     """SPEC §4.1 "Seen": a topic seen on one device has no dot on the others; it's kept with the topic."""
-    from aha_local import topics
+    from sha_local import topics
 
     rig = Rig(tmp_path)
     _, phone = await rig.pair()

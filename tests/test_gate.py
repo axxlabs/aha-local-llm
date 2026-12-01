@@ -2,14 +2,14 @@
 # Copyright (C) 2026 Axxlabs Limited
 import pytest
 
-from aha_local.policy.gate import Action, Facts, decide
+from sha_local.policy.gate import Action, Facts, decide
 
 
 @pytest.mark.made_up_rule
 def test_every_card_says_why_in_code():
     """The (i) on a card: the rule that asked, decided and worded by code (SPEC §5.2, §7.4)."""
-    from aha_local import approvals
-    from aha_local.policy.gate import WHY, explain
+    from sha_local import approvals
+    from sha_local.policy.gate import WHY, explain
 
     plain = Facts()
     cases = [
@@ -45,7 +45,7 @@ def test_every_card_says_why_in_code():
 
 def test_an_html_emails_links_keep_their_addresses():
     """Seen: a cancel button in an HTML-only email lost its address, and the model made one up."""
-    from aha_local.tools.mail import _html_text
+    from sha_local.tools.mail import _html_text
 
     html = (
         '<p>Need to change plans? <a class="btn" href="https://www.sevenrooms.com/direct/cancel-reservation/ah'
@@ -58,7 +58,7 @@ def test_an_html_emails_links_keep_their_addresses():
 
 @pytest.mark.made_up_rule
 def test_what_counts_as_a_made_up_address():
-    from aha_local.policy import addresses
+    from sha_local.policy import addresses
 
     seen: set[tuple] = set()
     addresses.remember(seen, "Cancel (https://www.sevenrooms.com/direct/cancel-reservation/ahNzfX?lang=en)")
@@ -72,8 +72,8 @@ def test_what_counts_as_a_made_up_address():
 
 def test_a_search_is_its_own_card_not_typing_on_google():
     """Trusting typing on google.com doesn't trust searches: each is its own card in Security."""
-    from aha_local.policy.gate import Action, Facts, decide
-    from aha_local.tools import guard
+    from sha_local.policy.gate import Action, Facts, decide
+    from sha_local.tools import guard
 
     assert decide(Action("search"), Facts()).outcome == "card"
     assert guard.allow_key(Action("search")) == "search" != guard.allow_key(Action("type", "google.com"))

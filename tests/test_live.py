@@ -5,8 +5,8 @@ Details line; the computer's load and temperatures in the header."""
 
 import asyncio
 
-from aha_local.diagnostics import Reader
-from aha_local.tools.registry import Tool, ToolResult, params
+from sha_local.diagnostics import Reader
+from sha_local.tools.registry import Tool, ToolResult, params
 
 from .conftest import person, say, settle
 
@@ -119,7 +119,7 @@ def test_the_gpus_load_is_the_average_since_the_last_reading(monkeypatch):
 
 
 def test_every_call_has_its_line_and_reads_never_show_what_they_found():
-    from aha_local.messages import call_line
+    from sha_local.messages import call_line
 
     assert call_line("web_search", {"query": "Flat Iron hours"}, False) == "Searched Google for “Flat Iron hours”"
     assert call_line("browser_navigate", {"url": "https://www.waitrose.com/"}, False) == "Opened www.waitrose.com/"

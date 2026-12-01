@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-"""AHA-PQ v1 (SPEC §6.8): pairing, ratchet, push, and the failure cases that matter."""
+"""SHA-PQ v1 (SPEC §6.8): pairing, ratchet, push, and the failure cases that matter."""
 
 import json
 import os
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from aha_local.e2e import crypto as c
+from sha_local.e2e import crypto as c
 
 
 def pair():
@@ -205,14 +205,14 @@ def check_vectors(v: dict) -> None:
 
 
 def test_our_vectors_verify():
-    check_vectors(json.loads((VECTORS / "aha_pq_v1.json").read_text()))
+    check_vectors(json.loads((VECTORS / "sha_pq_v1.json").read_text()))
 
 
 def test_vectors_written_by_the_app_verify():
-    """aha-app writes vectors from its own TypeScript implementation; they must decrypt here too."""
-    path = __import__("pathlib").Path(__file__).resolve().parents[2] / "aha-app" / "test" / "vectors" / "from_ts.json"
+    """sha-app writes vectors from its own TypeScript implementation; they must decrypt here too."""
+    path = __import__("pathlib").Path(__file__).resolve().parents[2] / "sha-app" / "test" / "vectors" / "from_ts.json"
     if not path.exists():
-        pytest.skip("aha-app not checked out next to aha-local-llm")
+        pytest.skip("sha-app not checked out next to sha-local-llm")
     check_vectors(json.loads(path.read_text()))
 
 

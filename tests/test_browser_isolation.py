@@ -11,9 +11,9 @@ from pathlib import Path
 import mcp.types as mt
 import pytest
 
-from aha_local.agent import Agent
-from aha_local.tools import browser
-from aha_local.tools.browser_pool import BrowserPool, BrowserSession
+from sha_local.agent import Agent
+from sha_local.tools import browser
+from sha_local.tools.browser_pool import BrowserPool, BrowserSession
 
 from .conftest import person, settle
 
@@ -40,7 +40,7 @@ class FakeContext:
 
 
 class FakeBrowser:
-    """Stands in for aha-browser: hands each new connection a fresh context, like Playwright MCP does."""
+    """Stands in for sha-browser: hands each new connection a fresh context, like Playwright MCP does."""
 
     def __init__(self) -> None:
         self.contexts: list[FakeContext] = []
@@ -80,7 +80,7 @@ def fake_browser() -> FakeBrowser:
 
 @pytest.fixture
 async def pool(fake_browser):
-    p = BrowserPool("http://aha-browser:8930", session=fake_browser.Session, supervise=fake_browser.supervise)
+    p = BrowserPool("http://sha-browser:8930", session=fake_browser.Session, supervise=fake_browser.supervise)
     yield p
     await p.stop()
 
@@ -139,7 +139,7 @@ async def test_two_people_browse_at_the_same_time_on_their_own_pages(pool, fake_
 async def test_deleting_an_account_discards_its_browser_context(pool, fake_browser, accounts):
     from types import SimpleNamespace
 
-    from aha_local.service import Service
+    from sha_local.service import Service
 
     fe = person(accounts)
     await pool.for_account(fe.id).call("browser_navigate", {"url": "https://a.example/"})
@@ -170,7 +170,7 @@ def test_each_person_has_a_browser_and_profile_of_their_own():
     assert '"--user-data-dir", `${PROFILES}/${id}`' in supervisor and "--shared-browser-context" not in supervisor
     assert 'id === "probe" ? ["--isolated"]' in supervisor
     assert "/^(?:[a-f0-9]{8,64}|probe)$/" in supervisor  # an id is never a path
-    unit = (deploy / "quadlet" / "aha-browser.container").read_text()
+    unit = (deploy / "quadlet" / "sha-browser.container").read_text()
     assert "Volume=@PROFILES_ENC@:/profiles.enc" in unit and "LoadCredentialEncrypted=profiles-key:" in unit
     start = (deploy / "browser" / "start.sh").read_text()
     # mounted inside the container: the decrypted profiles never exist on the host

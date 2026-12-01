@@ -4,10 +4,10 @@
 
 import datetime as dt
 
-from aha_local import context, markers, skills
-from aha_local.agent import NEW_MESSAGE
-from aha_local.tools import background
-from aha_local.tools.registry import Registry, TaskState, Tool, ToolContext, ToolResult, params
+from sha_local import context, markers, skills
+from sha_local.agent import NEW_MESSAGE
+from sha_local.tools import background
+from sha_local.tools.registry import Registry, TaskState, Tool, ToolContext, ToolResult, params
 
 from .conftest import person, say, settle
 

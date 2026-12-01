@@ -5,7 +5,7 @@
     uv run python scripts/browser_check.py http://127.0.0.1:18931/mcp [--online]
 
 Connects to a Playwright MCP endpoint (start one for testing with the same image and flags as
-deploy/quadlet/aha-browser.container, publishing its port on 127.0.0.1) and prints what a page sees: the
+deploy/quadlet/sha-browser.container, publishing its port on 127.0.0.1) and prints what a page sees: the
 User-Agent and client hints, navigator.webdriver, language, timezone, screen and window sizes, the WebGL
 renderer, and whether a console object reaches DevTools (CDP). The page is served by the browser itself, so
 nothing leaves the computer. With --online it also opens two public bot-detection pages and a reCAPTCHA v3 demo

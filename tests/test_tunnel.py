@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 import websockets
 
-from aha_local.accounts import Accounts, Device
-from aha_local.certs import handshake_message, issue_cert, new_key, public_b64, sign, verify
-from aha_local.protocol import E2E, FROM_COMPUTER, DeviceStatus, Hello, Ready, b64
-from aha_local.tunnel import PinMismatch, Tunnel
-from aha_local.vault import Vault
+from sha_local.accounts import Accounts, Device
+from sha_local.certs import handshake_message, issue_cert, new_key, public_b64, sign, verify
+from sha_local.protocol import E2E, FROM_COMPUTER, DeviceStatus, Hello, Ready, b64
+from sha_local.tunnel import PinMismatch, Tunnel
+from sha_local.vault import Vault
 
 
 def accounts_in(path: Path) -> Accounts:
@@ -137,18 +137,18 @@ async def test_sending_while_offline_raises_connection_error(tmp_path):
 
 @pytest.mark.parametrize("name", ["protocol.py", "certs.py"])
 def test_shared_files_match_the_gateway(name):
-    gateway = ROOT.parent / "aha-gateway" / "aha_gateway" / name
+    gateway = ROOT.parent / "sha-gateway" / "sha_gateway" / name
     if not gateway.exists():
-        pytest.skip("aha-gateway is not checked out next to this repo")
-    assert (ROOT / "aha_local" / name).read_text() == gateway.read_text()
+        pytest.skip("sha-gateway is not checked out next to this repo")
+    assert (ROOT / "sha_local" / name).read_text() == gateway.read_text()
 
 
 async def test_pairing_through_the_tunnel_does_not_deadlock(tmp_path):
     """Regression: a pairing waits for the gateway's certificate, which comes through the same read loop."""
-    from aha_local.certs import issue_cert as issue
-    from aha_local.e2e import crypto as c
-    from aha_local.e2e.channel import Channel
-    from aha_local.protocol import CertIssued, CertRequest, Pair, PairCode
+    from sha_local.certs import issue_cert as issue
+    from sha_local.e2e import crypto as c
+    from sha_local.e2e.channel import Channel
+    from sha_local.protocol import CertIssued, CertRequest, Pair, PairCode
 
     gw = FakeGateway()
     replies: asyncio.Queue = asyncio.Queue()

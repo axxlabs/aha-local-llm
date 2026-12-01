@@ -1,7 +1,7 @@
-# aha-local-llm
+# sha-local-llm
 
 **sha, a self-hosted assistant.** It runs on your own computer, and you talk to it from the
-[sha app](https://github.com/axxlabs/aha-app) on your phone or laptop. Every message is **end-to-end
+[sha app](https://github.com/axxlabs/sha-app) on your phone or laptop. Every message is **end-to-end
 encrypted** between your device and your computer (hybrid post-quantum pairing, then a Double Ratchet). The
 model, your memories, your mail tokens and your conversation history stay on your computer. Before anything
 leaves with your words or data in it (typing into a website, an email) and before sha saves something about
@@ -16,14 +16,14 @@ human?", you tap the check on a card. It reads and writes your Gmail, reads phot
 and remembers what you approve. Each person in the household has their own account, memories, browser and mail.
 
 This repo is the part that runs on your computer. Messages reach it through an
-[sha gateway](https://github.com/axxlabs/aha-gateway) (self-hosted, or the hosted one for $5/month per user),
+[sha gateway](https://github.com/axxlabs/sha-gateway) (self-hosted, or the hosted one for $5/month per user),
 which carries encrypted messages it can't read and keeps nothing. Website: https://axxlabs.ai/sha/
 
 ## Install with a coding agent (easiest)
 
-Open Claude Code (or another coding agent) on the computer that will run aha and say:
+Open Claude Code (or another coding agent) on the computer that will run sha and say:
 
-> Install sha for me from https://github.com/axxlabs/aha-local-llm. Follow its AGENTS.md, section "Setting up aha for a user".
+> Install sha for me from https://github.com/axxlabs/sha-local-llm. Follow its AGENTS.md, section "Setting up sha for a user".
 
 It checks your machine, asks you a few questions (which gateway, your household's name and timezone), downloads the
 model and sets everything up. It suggests the hosted sha gateway ($5/month per user); you can host your own
@@ -45,38 +45,38 @@ The packages:
 | Containers | `sudo dnf install podman` | `sudo apt install podman` |
 | TPM sealing (systemd-creds) | `sudo dnf install tpm2-tss` | `sudo apt install libtss2-esys-3.0.2-0t64 libtss2-rc0t64 libtss2-mu-4.0.1-0t64` |
 | Download and build tools | `sudo dnf install git curl` | `sudo apt install git curl` |
-| uv (runs aha) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | the same |
+| uv (runs sha) | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | the same |
 | NVIDIA Container Toolkit | [NVIDIA's guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml` | the same |
 
-`aha doctor` checks what's missing and says how to fix it.
+`sha doctor` checks what's missing and says how to fix it.
 
 ## Install
 
 ```sh
-uv tool install .                     # or: uv run aha …  from this folder
-aha init --gateway wss://<gateway>/v1/tunnel   # pins the gateway's key; check the fingerprint
-aha models download                   # Qwen3.6-35B-A3B + vision file, ~23 GB
-aha install                           # builds the agent image, installs the systemd units
-aha start
-aha pair Ana                          # shows a QR code: scan it with Ana's phone to pair it
+uv tool install .                     # or: uv run sha …  from this folder
+sha init --gateway wss://<gateway>/v1/tunnel   # pins the gateway's key; check the fingerprint
+sha models download                   # Qwen3.6-35B-A3B + vision file, ~23 GB
+sha install                           # builds the agent image, installs the systemd units
+sha start
+sha pair Ana                          # shows a QR code: scan it with Ana's phone to pair it
 ```
 
-`aha status`, `aha logs`, `aha accounts`, `aha devices <name>`, `aha revoke <name> <device>`,
-`aha memory list <name>`, `aha doctor` and `aha --help` for the rest.
+`sha status`, `sha logs`, `sha accounts`, `sha devices <name>`, `sha revoke <name> <device>`,
+`sha memory list <name>`, `sha doctor` and `sha --help` for the rest.
 To keep it running while you're logged out: `loginctl enable-linger $USER`.
 
 ## How it runs
 
 | Container | What | Network |
 |---|---|---|
-| `aha-llm` | llama.cpp with Qwen3.6-35B-A3B (vision) | internal only: no internet, no LAN |
-| `aha-search` | SearXNG | internet |
-| `aha-browser` | Playwright MCP, Chromium in a virtual display (Xvfb) with your household's language and timezone, so sites see an ordinary browser; a separate browser per person, each with its own profile (cookies, site data, everything a site stores) in an encrypted folder (gocryptfs, unlocked from aha's data key) | internet |
-| `aha-agent` | this repo: agent loop, tools, policy, approvals, memories, end-to-end encryption, tunnel | both |
+| `sha-llm` | llama.cpp with Qwen3.6-35B-A3B (vision) | internal only: no internet, no LAN |
+| `sha-search` | SearXNG | internet |
+| `sha-browser` | Playwright MCP, Chromium in a virtual display (Xvfb) with your household's language and timezone, so sites see an ordinary browser; a separate browser per person, each with its own profile (cookies, site data, everything a site stores) in an encrypted folder (gocryptfs, unlocked from sha's data key) | internet |
+| `sha-agent` | this repo: agent loop, tools, policy, approvals, memories, end-to-end encryption, tunnel | both |
 
 All are rootless Podman containers managed by systemd Quadlet units (`deploy/quadlet/`), with capabilities
-dropped and read-only file systems where the image allows. Your data lives in `~/.local/share/aha/`;
-the configuration in `~/.config/aha/config.toml`.
+dropped and read-only file systems where the image allows. Your data lives in `~/.local/share/sha/`;
+the configuration in `~/.config/sha/config.toml`.
 
 ## Email (Gmail)
 
@@ -100,26 +100,26 @@ Setting it up takes about 15 minutes, once per household, on the computer:
      `https://www.googleapis.com/auth/calendar.events`,
      `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/drive`;
    - **Clients**: create a client of type **Desktop app** and download its JSON file.
-2. `aha mail setup --client ~/Downloads/client_secret_….json` (it's stored encrypted; delete the download).
-3. For each person: `aha mail connect <person>`. They open the link it prints and sign in with Google; past
+2. `sha mail setup --client ~/Downloads/client_secret_….json` (it's stored encrypted; delete the download).
+3. For each person: `sha mail connect <person>`. They open the link it prints and sign in with Google; past
    "Google hasn't verified this app" (Advanced → Go to sha), they tick every permission (mail, calendar and Drive). Someone connected before Drive existed runs
-   `aha mail connect <person>` again to add it (after turning on the three new APIs above). On a phone, the last
+   `sha mail connect <person>` again to add it (after turning on the three new APIs above). On a phone, the last
    page won't load: copy its address into the terminal. Run it again with another Google account to add a second one for the same person: sha searches
-   all of them, and the email card shows which address it sends from. `aha mail status` shows who's connected;
-   `aha mail disconnect <person> [--email <address>]` revokes one (or all).
+   all of them, and the email card shows which address it sends from. `sha mail status` shows who's connected;
+   `sha mail disconnect <person> [--email <address>]` revokes one (or all).
 
 If sha later says email isn't connected for someone who had connected (after a password change, removing
-the app in their Google account, or six months unused), run `aha mail connect <person>` again.
+the app in their Google account, or six months unused), run `sha mail connect <person>` again.
 
 ## Encryption at rest
 
 The data folder is encrypted at rest (ChaCha20-Poly1305, a key per file) under one data key that
-`systemd-creds` seals to this computer's TPM and host key (`~/.config/aha/data-key.cred`); systemd unseals it
+`systemd-creds` seals to this computer's TPM and host key (`~/.config/sha/data-key.cred`); systemd unseals it
 into the agent's private in-memory credentials folder at start. A copied folder, a backup or a stolen disk
-can't be read without this computer, or without the recovery code `aha init` shows once. It doesn't hide data
+can't be read without this computer, or without the recovery code `sha init` shows once. It doesn't hide data
 from whoever controls the running computer: the agent needs plaintext to work. Full-disk encryption (LUKS) is
-still recommended; `aha doctor` warns without it. `aha recovery-key --show` shows the code again;
-`aha restore` (code on stdin) seals it to a new computer.
+still recommended; `sha doctor` warns without it. `sha recovery-key --show` shows the code again;
+`sha restore` (code on stdin) seals it to a new computer.
 
 Each person's browser profile is a real browser profile (so every site keeps what it stores, WhatsApp Web's keys
 included), in a gocryptfs folder inside the data folder (`browser-profiles.enc`) that the browser container mounts
@@ -134,12 +134,12 @@ uv run pytest            # no GPU needed: a scripted model stands in for the rea
 uv run ruff check . && uv run ruff format --check .
 ```
 
-For an end-to-end run on one machine: start a development gateway from aha-gateway (`scripts/dev.sh`) and the
-app's dev server from aha-app (`npm run dev`), then
-`aha init --gateway unix:$XDG_RUNTIME_DIR/aha-gateway/gateway.sock --app http://127.0.0.1:5173`, install, and
-`aha pair <name>`: open the printed link in a browser on this machine.
+For an end-to-end run on one machine: start a development gateway from sha-gateway (`scripts/dev.sh`) and the
+app's dev server from sha-app (`npm run dev`), then
+`sha init --gateway unix:$XDG_RUNTIME_DIR/sha-gateway/gateway.sock --app http://127.0.0.1:5173`, install, and
+`sha pair <name>`: open the printed link in a browser on this machine.
 
-The end-to-end encryption (`aha_local/e2e/`) is checked against aha-app's TypeScript implementation with
+The end-to-end encryption (`sha_local/e2e/`) is checked against sha-app's TypeScript implementation with
 shared test vectors (`tests/vectors/`, regenerate with `uv run python scripts/make_vectors.py`).
 
 ## Licence

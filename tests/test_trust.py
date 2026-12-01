@@ -4,8 +4,8 @@
 
 from __future__ import annotations
 
-from aha_local.policy.gate import Action
-from aha_local.tools import trust
+from sha_local.policy.gate import Action
+from sha_local.tools import trust
 
 
 def test_where_actions_go_and_what_they_need():
@@ -64,7 +64,7 @@ def test_the_same_person_on_two_channels_is_one_row_and_can_be_split_again(accou
 
 def test_each_subdomain_is_its_own_site():
     """2026-12-01, the person's call: web.whatsapp.com and mail.google.com are rows of their own; www. is the site."""
-    from aha_local.policy.browser import open_action
+    from sha_local.policy.browser import open_action
 
     assert trust.dests(open_action("https://web.whatsapp.com/")) == [("site:web.whatsapp.com", "read")]
     assert trust.dests(open_action("https://www.waitrose.com/x")) == [("site:waitrose.com", "read")]

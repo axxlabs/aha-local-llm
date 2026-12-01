@@ -10,10 +10,10 @@ from urllib.parse import parse_qs, unquote
 import httpx
 import pytest
 
-from aha_local.approvals import Decision
-from aha_local.items import Image
-from aha_local.tools import drive
-from aha_local.tools import google as gapi
+from sha_local.approvals import Decision
+from sha_local.items import Image
+from sha_local.tools import drive
+from sha_local.tools import google as gapi
 
 from . import test_mail
 from .test_documents import BILL, pdf
@@ -277,7 +277,7 @@ async def test_reading_a_pdf_a_doc_and_a_sheet(fake, two, config):
 async def test_without_the_drive_permission_it_says_to_connect_again(fake, two, config):
     fake.scoped = False
     found = await drive.drive_search({"query": "x"}, ctx_for(two[0], config))
-    assert found.error and "aha mail connect" in found.text and "allow Drive" in found.text
+    assert found.error and "sha mail connect" in found.text and "allow Drive" in found.text
 
 
 async def test_creating_a_doc_is_a_card_and_saves_what_it_held(fake, two, config):

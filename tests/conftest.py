@@ -14,14 +14,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from aha_local import topics
-from aha_local.accounts import Accounts
-from aha_local.agent import Agent
-from aha_local.config import Config
-from aha_local.llm import Reply, ToolCall
-from aha_local.tools import conversation, mail, memory
-from aha_local.tools.registry import Registry
-from aha_local.vault import Vault
+from sha_local import topics
+from sha_local.accounts import Accounts
+from sha_local.agent import Agent
+from sha_local.config import Config
+from sha_local.llm import Reply, ToolCall
+from sha_local.tools import conversation, mail, memory
+from sha_local.tools.registry import Registry
+from sha_local.vault import Vault
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +29,7 @@ def every_address_shown(request, monkeypatch):
     """Tests of other things open the addresses they need; the made-up address rule (SPEC §5.2) has its own tests,
     marked made_up_rule."""
     if "made_up_rule" not in request.keywords:
-        from aha_local.policy import addresses
+        from sha_local.policy import addresses
 
         monkeypatch.setattr(addresses, "made_up", lambda url, seen: False)
 
@@ -46,7 +46,7 @@ def every_site_opened(request, monkeypatch):
     if "open_rule" not in request.keywords:
         import dataclasses
 
-        from aha_local.tools import guard
+        from sha_local.tools import guard
 
         real = guard.facts
         monkeypatch.setattr(guard, "facts", lambda ctx: dataclasses.replace(real(ctx), opened=EverySite()))

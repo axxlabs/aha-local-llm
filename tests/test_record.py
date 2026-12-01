@@ -6,9 +6,9 @@ with its answer, even when it stopped before saying so."""
 import asyncio
 from types import SimpleNamespace
 
-from aha_local import messages
-from aha_local.tools.browser import clicked_on
-from aha_local.tools.registry import TaskState, Tool, ToolResult, params
+from sha_local import messages
+from sha_local.tools.browser import clicked_on
+from sha_local.tools.registry import TaskState, Tool, ToolResult, params
 
 from .conftest import person, say, settle
 
@@ -103,7 +103,7 @@ async def test_out_of_steps_says_what_was_done_not_the_models_last_words(agent, 
     """Seen: "Let me take a fresh snapshot to see the current state." sent as the answer at the step limit."""
     import dataclasses
 
-    from aha_local import messages
+    from sha_local import messages
 
     agent.config = dataclasses.replace(agent.config, max_model_calls=2)
     llm.call("memory_add", text="Likes tea")
@@ -123,7 +123,7 @@ async def test_out_of_steps_says_what_was_done_not_the_models_last_words(agent, 
 async def test_every_change_shows_in_the_chat_even_the_ones_the_answer_leaves_out(agent, llm, chat, accounts):
     """Seen 2026-11-26: a background task was started, cancelled and started again in one request; the answer said
     only that one was set up. The ✓ lines are the tool calls', so what was done shows, in the tool's words (SPEC §4)."""
-    from aha_local.tools import background
+    from sha_local.tools import background
 
     background.register(agent.registry)
     wait = {"waiting_for": "Reply from Natalia", "prompt": "Check WhatsApp for Natalia's reply", "every_minutes": 30}

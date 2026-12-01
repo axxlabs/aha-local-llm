@@ -8,12 +8,12 @@ import asyncio
 
 import pytest
 
-from aha_local.policy import addresses
-from aha_local.policy.browser import open_action
-from aha_local.policy.gate import Facts, decide
-from aha_local.tools import web
-from aha_local.tools.browser import make_handler
-from aha_local.tools.registry import ToolResult
+from sha_local.policy import addresses
+from sha_local.policy.browser import open_action
+from sha_local.policy.gate import Facts, decide
+from sha_local.tools import web
+from sha_local.tools.browser import make_handler
+from sha_local.tools.registry import ToolResult
 
 from .conftest import person, say, settle
 from .test_mail import FakeApprovals, ctx_for
@@ -134,8 +134,8 @@ async def test_a_link_the_person_sent_is_theirs_but_a_checks_own_instructions_ar
 ):
     """A wakeup runs its topic's instructions as the request: an address in them isn't the person's (seen: the
     model wrote a tracking address into the task from memory, so its check trusted it)."""
-    from aha_local import topics
-    from aha_local.agent import Job
+    from sha_local import topics
+    from sha_local.agent import Job
 
     web.register(registry)
     fe = person(accounts)

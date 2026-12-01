@@ -11,9 +11,9 @@ import re
 
 import pytest
 
-from aha_local import approvals
-from aha_local.policy import chats
-from aha_local.tools import human, signins
+from sha_local import approvals
+from sha_local.policy import chats
+from sha_local.tools import human, signins
 
 from .conftest import person, settle
 from .test_signin import PASSWORD, setup, start_sign_in  # noqa: F401
@@ -25,7 +25,7 @@ def tool_results(llm) -> list[str]:
 
 async def test_any_site_is_remembered_between_tasks_and_restarts(setup, llm, chat, accounts):
     """SPEC §3.4 "Browser profiles": the browser keeps everything in its own profile; connecting again (after an
-    agent restart) finds it as it was, IndexedDB included. Nothing is exported or saved by aha."""
+    agent restart) finds it as it was, IndexedDB included. Nothing is exported or saved by sha."""
     agent, pool, fake = setup
     fe = person(accounts)
     llm.call("browser_navigate", url="https://www.shop.example/visit-1/")
@@ -205,7 +205,7 @@ async def test_an_approved_form_is_typed_in_its_own_order(setup, llm, chat, acco
 
 
 def test_sign_in_forms_are_spotted_from_the_page():
-    from aha_local.tools.browser_page import is_sign_in_form
+    from sha_local.tools.browser_page import is_sign_in_form
 
     password = '- textbox "Password" [ref=e2]'
     email_step = (
@@ -254,7 +254,7 @@ async def test_a_human_check_left_unanswered_goes_back_once(setup, llm, chat, ac
 
 
 def test_human_checks_are_spotted_from_the_page():
-    from aha_local.tools.browser_page import CHALLENGE
+    from sha_local.tools.browser_page import CHALLENGE
 
     for page in (
         '- checkbox "I\'m not a robot" [ref=f1e2]',
@@ -270,7 +270,7 @@ def test_human_checks_are_spotted_from_the_page():
 
 async def test_trusted_cards_run_without_asking_and_are_still_counted(setup, llm, chat, accounts):
     """SPEC §5.7: the person's own tick, in Security, per kind of card and where it goes; the model isn't told."""
-    from aha_local.tools import trust
+    from sha_local.tools import trust
 
     agent, _, fake = setup
     fe, hb = person(accounts), accounts.create("Hb")
@@ -307,7 +307,7 @@ async def test_trusted_cards_run_without_asking_and_are_still_counted(setup, llm
 async def test_a_card_is_never_shown_for_a_call_that_would_fail(setup, llm, chat, accounts):
     """Seen with the real model (2026-11-22): it wrote "ref=f8e31"; the person approved, the browser refused the
     selector, the model retried, and the person was asked the same thing twice."""
-    from aha_local.tools.browser_page import normalise_targets
+    from sha_local.tools.browser_page import normalise_targets
 
     assert normalise_targets({"target": "ref=f8e31"})["target"] == "f8e31"
     assert normalise_targets({"target": "[ref=e12]"})["target"] == "e12"
@@ -405,7 +405,7 @@ async def test_on_whatsapp_web_the_message_box_is_always_a_card_and_the_page_is_
     typed_result = next(r for r in tool_results(llm) if r.startswith("Typed: “On my way"))
     assert "added by sha on purpose and approved by the person" in typed_result
     assert "on purpose" not in next(r for r in tool_results(llm) if r.startswith("Typed: “Sam"))
-    from aha_local.messages import signed as sign
+    from sha_local.messages import signed as sign
 
     assert sign(signed, "Fe", medium="chat") == signed  # never signed twice
 
@@ -452,7 +452,7 @@ async def test_on_whatsapp_web_no_open_chat_means_nothing_is_typed(setup, llm, c
 async def test_a_message_box_on_any_site_is_a_signed_card(setup, llm, chat, accounts):
     """Seen 2026-11-26: LinkedIn messages went unsigned, as ordinary typing on a site, since only WhatsApp was on
     a list. The field's own label says it's a message box."""
-    from aha_local.tools import trust
+    from sha_local.tools import trust
 
     agent, _, fake = setup
     fe = person(accounts)

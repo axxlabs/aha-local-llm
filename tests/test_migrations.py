@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from aha_local import migrations
-from aha_local.migrations import BASELINE, LATEST, MIGRATIONS, NewerData, OlderData, upgrade, version
-from aha_local.vault import Vault
+from sha_local import migrations
+from sha_local.migrations import BASELINE, LATEST, MIGRATIONS, NewerData, OlderData, upgrade, version
+from sha_local.vault import Vault
 
 
 def vault(tmp_path: Path) -> Vault:
@@ -51,7 +51,7 @@ def test_a_folder_from_before_the_baseline_is_refused_not_read_wrong(tmp_path, m
 
 def test_a_mail_file_with_one_connection_on_its_own_becomes_the_list(tmp_path):
     """m0013: the shape from before several accounts, moved as it is."""
-    from aha_local.accounts import Accounts
+    from sha_local.accounts import Accounts
 
     v = vault(tmp_path)
     acct = Accounts(v).create("Ana")
@@ -65,8 +65,8 @@ def test_a_mail_file_with_one_connection_on_its_own_becomes_the_list(tmp_path):
 
 def test_topics_from_before_seen_have_everything_up_to_now_seen(tmp_path):
     """m0014: no old topic shows a dot the day seen comes in; a new topic starts at 0."""
-    from aha_local import topics
-    from aha_local.accounts import Accounts
+    from sha_local import topics
+    from sha_local.accounts import Accounts
 
     v = vault(tmp_path)
     acct = Accounts(v).create("Ana")
@@ -84,7 +84,7 @@ def test_topics_from_before_seen_have_everything_up_to_now_seen(tmp_path):
 
 def test_saved_logins_are_deleted(tmp_path):
     """m0015: passwords saved on a login card go; signing in stays the browser's cookies (SPEC §5.8)."""
-    from aha_local.accounts import Accounts
+    from sha_local.accounts import Accounts
 
     v = vault(tmp_path)
     acct = Accounts(v).create("Ana")
@@ -97,8 +97,8 @@ def test_saved_logins_are_deleted(tmp_path):
 
 def test_trusted_sites_become_trusted_cards_in_security(tmp_path):
     """m0016: a trusted site was trusted to open and to type on; Security keeps both, ticked (SPEC §5.7)."""
-    from aha_local.accounts import Accounts
-    from aha_local.tools import trust
+    from sha_local.accounts import Accounts
+    from sha_local.tools import trust
 
     v = vault(tmp_path)
     acct = Accounts(v).create("Ana")
@@ -122,4 +122,18 @@ def test_trusted_sites_become_trusted_cards_in_security(tmp_path):
         "email:a@x.com": ("ask", 2),
         "email:b@x.com": ("ask", 2),
     }
+    assert upgrade(v) == []
+
+
+def test_the_assistants_messages_say_sha(tmp_path):
+    """m0018: the rename to sha; history items with role "aha" become "sha", the person's stay "me"."""
+    from sha_local.accounts import Accounts
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    acct.transcript({"kind": "item", "item": {"t": "msg", "role": "me", "text": "hi"}})
+    acct.transcript({"kind": "item", "item": {"t": "msg", "role": "aha", "text": "hello"}})
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 17}))
+    assert upgrade(v) == ["role_sha"]
+    assert [e["item"]["role"] for e in acct.read_transcript()] == ["me", "sha"]
     assert upgrade(v) == []
