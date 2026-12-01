@@ -54,7 +54,7 @@ def dests(action: Action) -> list[tuple[str, str]]:
     if action.kind == "send" and action.site:  # a message typed on a site
         who = f"{action.chat}#{action.chat_id}" if action.chat_id else action.chat
         return [(f"chat:{action.site}:{who}", "message")] if action.chat else []
-    if user_driven(action.kind, action.site):
+    if user_driven(action.kind, action.site, action.what):
         return []
     if action.kind == "open" and action.site:
         return [(f"site:{action.site}", "read")]

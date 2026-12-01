@@ -373,7 +373,8 @@ async def test_a_new_windows_blank_page_reopens_the_last_page_in_code(setup, llm
 
 async def test_on_whatsapp_web_the_message_box_is_always_a_card_and_the_page_is_private(setup, llm, chat, accounts):
     """SPEC §5.2: WhatsApp is user-driven (policy/chats.py): everything typed there is a card, with no "always"
-    but for a message to the chat the page named; that card names the chat open on the page, read by the harness."""
+    but for its search box and a message to the chat the page named; that card names the chat open on the page,
+    read by the harness."""
     agent, _, fake = setup
     fe = person(accounts)
     llm.call("browser_navigate", url="https://web.whatsapp.com/")
@@ -381,9 +382,9 @@ async def test_on_whatsapp_web_the_message_box_is_always_a_card_and_the_page_is_
     llm.call("browser_type", element="Message", target="e2", text="On my way")
     llm.answer("Sent.")
     await agent.inbound(fe, "tell Sam on WhatsApp I'm on my way")
-    search = await chat.next()  # a chat site: typing there is never skipped
-    assert search.card["title"] == "Type into Search input textbox on whatsapp.com?" and not search.card.get("always")
-    assert search.card["why"].startswith("Everything typed on whatsapp.com is shown to you first")
+    search = await chat.next()  # its search box: ordinary typing, with a tick (2026-12-01)
+    assert search.card["title"] == "Type into Search input textbox on whatsapp.com?" and search.card.get("always")
+    assert search.card["why"].startswith("Whatever sha types into whatsapp.com")
     await agent.approval_reply(fe, search.card["id"], "approve")
     card = await chat.next()
     assert card.card["title"] == "Send this message to Sam on whatsapp.com?" and card.card.get("always")

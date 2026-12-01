@@ -91,10 +91,10 @@ def named(found: dict) -> tuple[str, str]:
     return name, profile if isinstance(profile, str) and PROFILE.match(profile) else ""
 
 
-def user_driven(kind: str, site: str) -> bool:
+def user_driven(kind: str, site: str, what: str = "") -> bool:
     """A message typed on a site (its "always" and trust are per chat, guard.allow_key), or any typing on a chat
-    site (never skipped)."""
-    return bool(site) and (kind == "send" or (kind == "type" and is_chat_site(site)))
+    site but in its search box (never skipped)."""
+    return bool(site) and (kind == "send" or (kind == "type" and what != "search_box" and is_chat_site(site)))
 
 
 def clean(name: object) -> str:

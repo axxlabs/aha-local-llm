@@ -40,7 +40,7 @@ def allow_key(action: Action) -> str:
     if action.kind == "send" and action.site:  # a chat message: "always" only for the chat the page named
         who = f"{action.chat}#{action.chat_id}" if action.chat_id else action.chat
         return f"message:{action.site}:{who}" if action.chat else ""
-    if user_driven(action.kind, action.site):  # typing on a chat site (its search box): never "always"
+    if user_driven(action.kind, action.site, action.what):  # typing on a chat site, but its search box: never
         return ""
     if action.kind == "send" and action.what == "task":  # each deferral is its own decision (2026-11-27)
         return ""
@@ -48,6 +48,8 @@ def allow_key(action: Action) -> str:
         return f"{action.what}:{','.join(sorted(action.to))}" if action.to else action.what
     if action.kind == "search":
         return "search"
+    if action.what == "search_box":
+        return f"search_box:{action.site}"
     return f"{action.kind}:{action.site}" if action.site else action.kind
 
 

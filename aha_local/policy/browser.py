@@ -90,6 +90,12 @@ def sends_message(name: str, labels: list[str]) -> bool:
     return name != "browser_press_key" and any(is_message_box(label) for label in labels)
 
 
+def search_box(name: str, labels: list[str]) -> bool:
+    """Typing only into search boxes, by the page's own labels ("Search contacts"): on a chat site, the one typing
+    that can be ticked and trusted (2026-12-01: the card knew it was the search box, and still had no tick)."""
+    return name != "browser_press_key" and bool(labels) and all(label and SEARCH_BOX.search(label) for label in labels)
+
+
 def offered(name: str) -> bool:
     return name not in BLOCK and name not in HIDE
 
@@ -199,6 +205,8 @@ def classify(name: str, args: dict, page_site: str = "", labels: list[str] | Non
             return Action("read")
         if labels is not None and sends_message(name, labels):
             return Action("send", page_site)
+        if labels is not None and search_box(name, labels):
+            return Action("type", page_site, what="search_box")
         return Action("type", page_site)
     if name in AUTO or name == "browser_tabs":
         return Action("read")

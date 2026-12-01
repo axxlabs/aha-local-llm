@@ -63,7 +63,7 @@ def decide(a: Action, f: Facts) -> Verdict:
         return Verdict("card", "message")
     if a.kind == "send":
         return Verdict("card", "send")
-    if a.kind == "type" and is_chat_site(a.site):  # anything typed on a chat site, trusted or not
+    if a.kind == "type" and a.what != "search_box" and is_chat_site(a.site):  # typed on a chat site, but a search
         return Verdict("card", "chat")
     if a.kind == "search":  # web_search: the words go to the search engine, whatever site is trusted
         return Verdict("card", "search")
@@ -101,8 +101,8 @@ WHY = {
     "send": "Nothing goes out in your name without your OK. You can change the text before it goes." + TRUST_HINT,
     "message": "Nothing goes out in your name without your OK. The card names the chat it goes to, as the page "
     'shows it; "Always allow" covers only that chat. You can change the text before it goes.' + TRUST_HINT,
-    "chat": "Everything typed on {site} is shown to you first, every time, even a search: on a chat site, what "
-    "sha types is yours to decide.",
+    "chat": "Everything typed on {site}, but in its search box, is shown to you first, every time: on a chat "
+    "site, what sha types is yours to decide.",
     "type": "Whatever sha types into {site} (a search, a form, an answer) is shown to you first." + TRUST_HINT,
     "search": "A web search sends its words to the search engine, so each search is shown to you first." + TRUST_HINT,
     "open": "sha wants to open a site it hasn't opened in this task, so it's shown to you first. Links on pages it "

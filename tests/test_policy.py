@@ -220,6 +220,19 @@ def test_chats_are_user_driven():
 
     for action in (Action("send", "linkedin.com"), Action("send", "whatsapp.com"), Action("type", "whatsapp.com")):
         assert decide(action, Facts()).outcome == "card" and guard.allow_key(action) == ""
+    # its search box, by the page's own label, is ordinary typing: a tick, and the site's trust (2026-12-01)
+    from aha_local.policy.browser import classify
+    from aha_local.tools import trust
+
+    found = classify("browser_type", {"target": "e1", "text": "Sam"}, "whatsapp.com", ["Search contacts"])
+    assert found.what == "search_box" and decide(found, Facts()).why == "type"
+    assert guard.allow_key(found) == "search_box:whatsapp.com"
+    assert trust.dests(found) == [("site:whatsapp.com", "write")]
+    for labels in (["Type a message"], ["Search contacts", "Type a message"], [""], []):
+        typed = classify("browser_type", {"target": "e1", "text": "Sam"}, "whatsapp.com", labels)
+        assert typed.what != "search_box" and guard.allow_key(typed) == "" and trust.dests(typed) == [], labels
+    keyed = classify("browser_press_key", {"key": "a"}, "whatsapp.com", ["Search contacts"])
+    assert keyed.what != "search_box" and guard.allow_key(keyed) == ""
     # "always" on a chat message covers the chat the page named, and only that one
     sam = guard.allow_key(Action("send", "whatsapp.com", chat="Sam"))
     assert sam == "message:whatsapp.com:Sam" != guard.allow_key(Action("send", "whatsapp.com", chat="Ana"))
