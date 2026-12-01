@@ -486,7 +486,12 @@ class Channel:
         days = r.msg.get("days")
         if after == 0 and isinstance(days, int) and 0 <= days < self.history_days:
             since = time.time() - days * 86400
-        items = fit(r.account.items(after=after, since=since, limit=SYNC_LIMIT))
+        before = r.msg.get("before") if after == 0 else None
+        before = before if isinstance(before, int) and before > 0 else None
+        window = r.account.items(after=after, before=before, since=since)
+        items = fit(window[-SYNC_LIMIT:])
+        # The first sync fills the window in pages (SPEC §6.6): `more` while older items of it were left out.
+        more = after == 0 and bool(items) and len(items) < len(window)
         working = self.agent is not None and self.agent.owes_reply(r.account)  # it may have missed `typing`
         start = r.account.history_start()
         # Every topic's title and state, whatever the device keeps: a topic scheduled long ago still shows its strip
@@ -502,6 +507,7 @@ class Channel:
                 "working": working,
                 "topics": known,
                 "waiting": waits,
+                **({"more": True} if more else {}),
             }
         )
 

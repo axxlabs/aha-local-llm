@@ -235,3 +235,29 @@ def test_a_long_topic_keeps_its_first_exchange_and_says_what_was_cut():
     assert context.estimate(kept) <= context.TURNS_BUDGET + 100
     short = context.topic_turns(turns[:5], 7)
     assert not any("aren't shown" in t["content"] for t in short)  # nothing cut: nothing said
+
+
+async def test_a_new_device_fills_its_days_in_pages(tmp_path, monkeypatch):
+    """The first sync comes in pages until the window is full (SPEC §6.6), not one capped reply."""
+    from sha_local.e2e import channel
+
+    monkeypatch.setattr(channel, "SYNC_LIMIT", 3)
+    rig = Rig(tmp_path)
+    _, phone = await rig.pair()
+    await phone.send({"t": "hello", "name": "Phone"})
+    acct = rig.accounts.find("Ana")
+    old_item(acct, "a fortnight ago", 14)  # outside the 5 days
+    for i in range(7):
+        old_item(acct, f"day {4 - i * 0.5}", 4 - i * 0.5)
+    by_device(rig, phone)
+
+    got, before = [], None
+    for _ in range(5):
+        await phone.send({"t": "sync_request", "after": 0, "days": 5, **({"before": before} if before else {})})
+        sync = by_device(rig, phone)[phone.dev][0]
+        got = [x["text"] for x in sync["items"]] + got
+        if not sync.get("more"):
+            break
+        before = sync["items"][0]["seq"]
+    assert [t for t in got if t.startswith("day")] == [f"day {4 - i * 0.5}" for i in range(7)]
+    assert "a fortnight ago" not in got and len(got) == 8  # the 7 days' items and the welcome, each once

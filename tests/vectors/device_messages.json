@@ -22,7 +22,8 @@
     "stop": [],
     "sync_request": [
       "after",
-      "days?"
+      "days?",
+      "before?"
     ],
     "history_request": [
       "before",
@@ -155,7 +156,8 @@
       "start",
       "working",
       "topics?",
-      "waiting?"
+      "waiting?",
+      "more?"
     ],
     "history_start": [
       "start"
