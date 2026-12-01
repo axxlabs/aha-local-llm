@@ -260,4 +260,4 @@ async def test_a_new_device_fills_its_days_in_pages(tmp_path, monkeypatch):
             break
         before = sync["items"][0]["seq"]
     assert [t for t in got if t.startswith("day")] == [f"day {4 - i * 0.5}" for i in range(7)]
-    assert "a fortnight ago" not in got and len(got) == 8  # the 7 days' items and the welcome, each once
+    assert "a fortnight ago" not in got and len(got) == 7  # the 7 days' items, each once

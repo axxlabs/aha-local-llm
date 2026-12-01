@@ -157,12 +157,11 @@ async def test_pairing_then_messages_both_ways(tmp_path):
     assert list(acct.devices) == [phone.dev] and acct.devices[phone.dev].name == "New device"
     await phone.send({"t": "hello", "name": "Ana's phone"})
     assert acct.devices[phone.dev].name == "Ana's phone"
-    welcome = phone.inbox()
-    assert welcome[0]["t"] == "msg" and "sha" in welcome[0]["text"] and welcome[0]["seq"] == 1
+    assert phone.inbox() == []  # no welcome message: the app says what sha is while there are no topics (SPEC §7.4)
     await phone.send({"t": "say", "text": "book a table", "cid": "c1"})
     assert rig.agent.said == ["book a table"]
     echo = phone.inbox()
-    assert echo[0]["role"] == "me" and echo[0]["cid"] == "c1" and echo[0]["seq"] == 2
+    assert echo[0]["role"] == "me" and echo[0]["cid"] == "c1" and echo[0]["seq"] == 1
     await rig.channel.message(acct, "Which day?")
     assert phone.inbox()[0]["text"] == "Which day?"
     await rig.channel.typing(acct, True)
@@ -227,11 +226,11 @@ async def test_sync_and_history(tmp_path):
     phone.inbox()
     await phone.send({"t": "sync_request", "after": 3})
     sync = phone.inbox()[0]
-    assert sync["t"] == "sync" and [x["seq"] for x in sync["items"]] == [4, 5, 6] and sync["last"] == 6
+    assert sync["t"] == "sync" and [x["seq"] for x in sync["items"]] == [4, 5] and sync["last"] == 5
     assert sync["working"] is False
     # Seen: the phone was offline for the answer's `typing: false` and showed "working" under it for good.
     rig.agent.working = True
-    await phone.send({"t": "sync_request", "after": 6})
+    await phone.send({"t": "sync_request", "after": 5})
     assert phone.inbox()[0]["working"] is True
     await phone.send({"t": "history_request", "before": 4, "limit": 2})
     assert [x["seq"] for x in phone.inbox()[0]["items"]] == [2, 3]

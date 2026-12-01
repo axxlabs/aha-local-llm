@@ -35,10 +35,6 @@ def split_replies(text: str) -> tuple[str, list[str]]:
 APPROVAL_STALE = "That approval isn't open any more."
 EDIT_UNCLEAR = "I couldn't use those values. Check the card and tap Approve or Decline again."
 
-WELCOME = (
-    "Hi! I'm **sha**, a truly private personal assistant, running on your own computer. "
-    "Ask me anything, or say **help**."
-)
 HELP = """**sha** is a truly private personal assistant, and it runs on your own computer. Ask me anything: \
 I look things up, read web pages, book things on websites (signing in when you want: you type your password on \
 a card, and I never see it), search and write your email (once it's connected), keep checking on things \

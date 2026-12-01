@@ -159,3 +159,19 @@ def test_an_unmarked_folder_with_data_is_still_refused(tmp_path):
     key.write_bytes(os.urandom(32))
     with pytest.raises(OlderData):
         Vault.open(data, key)
+
+
+def test_the_welcome_message_is_removed_and_the_history_starts_after_it(tmp_path):
+    """m0019: the welcome had no topic and stayed stuck in the app; the app says it now (SPEC §7.4)."""
+    from sha_local.accounts import Accounts
+    from sha_local.migrations import m0019_no_welcome_item
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    acct.transcript({"kind": "item", "item": {"t": "msg", "role": "sha", "text": m0019_no_welcome_item.TEXT, "seq": 1}})
+    acct.transcript({"kind": "item", "item": {"t": "msg", "role": "me", "text": "hi", "seq": 2, "topic": 1}})
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 18}))
+    assert upgrade(v) == ["no_welcome_item"]
+    assert [e["item"]["text"] for e in acct.read_transcript()] == ["hi"]
+    assert acct.history_start() == 2  # devices drop what's before it, the cached welcome included
+    assert upgrade(v) == []

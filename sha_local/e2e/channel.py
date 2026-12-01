@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import RELEASE_NUMBER, __version__, actions, diagnostics, messages, reports, search, titles, topics
+from .. import RELEASE_NUMBER, __version__, actions, diagnostics, reports, search, titles, topics
 from ..accounts import TASK, Account, Accounts, Device
 from ..certs import needs_renewal
 from ..items import Image
@@ -429,15 +429,13 @@ class Channel:
         await handler(self, req)
 
     async def _hello(self, r: Request) -> None:
-        first = r.device.name == "New device"
+        # No welcome message: the app says what sha is while there are no topics (SPEC §7.4).
         name = clean_text(r.msg.get("name"), 60)
         if name:
             r.device.name = name.strip() or r.device.name
         if "push" in r.msg:
             r.device.push = r.msg["push"] if webpush.valid_subscription(r.msg["push"]) else None
         r.account.save_device(r.device)
-        if first and r.account.seq == 0:
-            await self.message(r.account, messages.WELCOME)
 
     async def _say(self, r: Request) -> None:
         text = clean_text(r.msg.get("text"), MAX_TEXT) or ""
