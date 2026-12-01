@@ -769,8 +769,16 @@ def preflight_checks(models: Path) -> list[tuple[str, bool, str]]:
         where = where.parent
     free = shutil.disk_usage(where).free // 1024**3
     out.append((f"30 GB free for the models in {where}, found {free} GB", free >= 30, "free some space, or --models"))
+    uv = shutil.which("uv") or ""
+    out.append(
+        (
+            "uv, installed for all users (sha runs as its own user)",
+            uv.startswith(("/usr/bin/", "/usr/local/bin/", "/bin/")),
+            f"found {uv or 'none'}; Fedora: sudo dnf install uv, elsewhere UV_INSTALL_DIR=/usr/local/bin with the "
+            "installer from https://docs.astral.sh/uv/",
+        )
+    )
     for tool, fix in (
-        ("uv", "https://docs.astral.sh/uv/ (Fedora: sudo dnf install uv)"),
         ("ssh-keygen", "sudo dnf install openssh  (checks the release signature)"),
         ("setfacl", "sudo dnf install acl  (shares folders with sha)"),
         ("git", "sudo dnf install git"),
