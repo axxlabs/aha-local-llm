@@ -3,4 +3,5 @@
 #   release@axxlabs.ai namespaces="sha-release" sk-ssh-ed25519@openssh.com AAAA…   (backup, kept offline)
 # `sha update` checks a new release against this file in the release that's running, so a key added or removed
 # here takes effect from the release that carries the change. Keep the website's install.md the same.
-# No release keys yet: there are no releases.
+# A backup key is still to be added (in a release signed with this one).
+release@axxlabs.ai namespaces="sha-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBo/vBKnhOvC/AjvjysHBYaMvyl/Zitkfdg6PLRWqoNh release@axxlabs.ai
