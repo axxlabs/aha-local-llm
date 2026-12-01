@@ -10,9 +10,9 @@ Image=@AGENT_IMAGE@
 Network=sha-internal.network
 Network=sha-egress.network
 SecurityLabelDisable=true
-# The GPU, only to read its load and temperature with nvidia-smi for the app's header (SPEC §7.4 "Live
-# diagnostics"); the model runs in sha-llm.
-AddDevice=nvidia.com/gpu=all
+# The GPU, only to read its load and temperature for the app's header (SPEC §7.4 "Live diagnostics"); the model
+# runs in sha-llm. Left out with [models] device = "cpu" (SPEC §3.2): the card is another install's then.
+@GPU@
 DropCapability=ALL
 NoNewPrivileges=true
 ReadOnly=true

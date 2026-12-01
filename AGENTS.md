@@ -89,7 +89,9 @@ Steps:
    gateway: on the sha website). Don't confirm it yourself. A mismatch means stop.
    It also creates the data key and prints a **recovery code** once. Tell the user to write it down or put it
    in their password manager now. Don't copy it anywhere yourself, don't repeat it in chat, and don't run
-   `sha recovery-key --show`. With models kept elsewhere, add `--models <folder>`.
+   `sha recovery-key --show`. With models kept elsewhere, add `--models <folder>`. If another sha install on
+   this computer already uses the GPU (one model fills the card), add `--device cpu`: slower replies, and it
+   can change later (`[models] device` in the config, then `sha install` and `sha restart`).
 4. **Models.** `sha models download` (~23 GB; tell the user it takes a while).
 5. **Install and start.** `sha install`, then `sha start`. `sha doctor` must show every line `ok`;
    `sha status` must show the services `active` and the tunnel `connected`.

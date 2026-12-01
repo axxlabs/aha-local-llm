@@ -1,4 +1,5 @@
 # The model server: on the internal network only, so it can't reach the internet or the LAN (SPEC §3.6).
+# The graphics card goes to it unless [models] device = "cpu" (SPEC §3.2): then every layer stays in RAM.
 [Unit]
 Description=sha model server (llama.cpp)
 
@@ -7,7 +8,7 @@ ContainerName=sha-llm
 # Pinned by multi-arch digest (SPEC §9.2); was the server-cuda tag. Update deliberately.
 Image=ghcr.io/ggml-org/llama.cpp@sha256:ae96e52f8b2106ea82bad786ee2d08bb9b0a8c93403df9c27ae1bf065a118089
 Network=sha-internal.network
-AddDevice=nvidia.com/gpu=all
+@GPU@
 SecurityLabelDisable=true
 DropCapability=ALL
 NoNewPrivileges=true
@@ -15,7 +16,7 @@ ReadOnly=true
 Tmpfs=/tmp
 Volume=@MODELS@:/models:ro
 Volume=@DEPLOY@/models.ini:/config/models.ini:ro
-Exec=--host 0.0.0.0 --port 8081 --models-preset /config/models.ini --models-max 1
+Exec=--host 0.0.0.0 --port 8081 --models-preset /config/models.ini --models-max 1@CPU_ARGS@
 
 [Service]
 Restart=on-failure

@@ -33,6 +33,7 @@ language = "{language}"   # the browser's language (Accept-Language); `sha insta
 
 [models]
 dir = "{models_dir}"
+device = "{device}"   # or "cpu" ("gpu"): the model runs from RAM, slower; `sha install`, then `sha restart`
 
 {settings}"""
 
@@ -105,6 +106,16 @@ def host_language() -> str:
     return "en-GB"
 
 
+DEVICES = ("gpu", "cpu")
+
+
+def _device(value: object) -> str:
+    """Where the model runs (SPEC §3.2); anything else is a mistake to say, not to guess."""
+    if value not in DEVICES:
+        raise ValueError(f'[models] device is "gpu" or "cpu", not {value!r}')
+    return str(value)
+
+
 @dataclass(frozen=True)
 class Config:
     gateway_url: str
@@ -113,6 +124,7 @@ class Config:
     timezone: str = "Europe/London"
     language: str = "en-GB"  # the browser's language, a BCP 47 tag (SPEC §3.4)
     models_dir: Path = Path.home() / "sha-models"
+    models_device: str = "gpu"  # "gpu" or "cpu" (SPEC §3.2)
     max_model_calls: int = _default("max_model_calls")
     source_url: str = "https://github.com/axxlabs/sha-local-llm"  # named in `help` (AGPL §13, SPEC §10.1)
     app_url: str = "https://app.sha.axxlabs.ai"  # where pairing links open the app (SPEC §6.4)
@@ -150,6 +162,7 @@ class Config:
             timezone=hh.get("timezone", d["timezone"]),
             language=language_tag(hh.get("language") or host_language()),
             models_dir=Path(models.get("dir", "~/sha-models")).expanduser(),
+            models_device=_device(models.get("device", "gpu")),
             source_url=str(agent.get("source_url", d["source_url"])),
             app_url=str(gw.get("app", d["app_url"])),
             device_url=str(gw.get("device_url", "")),

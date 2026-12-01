@@ -232,3 +232,45 @@ def test_every_image_is_pinned_by_digest():
     assert len(refs) >= 4  # the model server, the agent's and the browser's bases
     for r in refs:
         assert re.search(r"@sha256:[0-9a-f]{64}$", r), r
+
+
+def test_the_model_runs_on_the_gpu_or_the_cpu(tmp_path, monkeypatch):
+    """[models] device (SPEC §3.2): with "cpu", no install's unit takes the card and llama.cpp keeps every layer in
+    RAM, so another install can have the GPU."""
+    import dataclasses
+    import re
+
+    import pytest
+
+    from sha_local import cli
+    from sha_local.config import DEFAULT_TOML, Config, settings_toml
+
+    monkeypatch.setattr(cli, "HOME_DATA", tmp_path / "data")
+    gpu = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path / "models")
+    units = cli.render_units(gpu)
+    assert "AddDevice=nvidia.com/gpu=all" in units["sha-llm.container"]
+    assert "AddDevice=nvidia.com/gpu=all" in units["sha-agent.container"]
+    assert "--n-gpu-layers" not in units["sha-llm.container"]
+
+    units = cli.render_units(dataclasses.replace(gpu, models_device="cpu"))
+    assert "AddDevice" not in units["sha-llm.container"] and "AddDevice" not in units["sha-agent.container"]
+    assert "--models-max 1 --n-gpu-layers 0" in units["sha-llm.container"]
+    assert not any(re.search(r"@[A-Z_]+@", u) for u in units.values())  # every placeholder filled
+
+    text = DEFAULT_TOML.format(
+        gateway_url="wss://g.example/v1/tunnel",
+        pin="x",
+        app_url="https://a.example",
+        name="Home",
+        timezone="Europe/London",
+        language="en-GB",
+        models_dir=tmp_path,
+        device="cpu",
+        settings=settings_toml(),
+    )
+    path = tmp_path / "config.toml"
+    path.write_text(text)
+    assert Config.load(path).models_device == "cpu"
+    path.write_text(text.replace('device = "cpu"', 'device = "tpu"'))
+    with pytest.raises(ValueError, match="gpu"):
+        Config.load(path)

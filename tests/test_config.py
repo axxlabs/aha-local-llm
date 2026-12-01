@@ -15,6 +15,7 @@ def test_every_setting_has_one_default_the_template_the_loader_and_config_agree(
         timezone="Europe/London",
         language="en-GB",
         models_dir="/m",
+        device="gpu",
         settings=settings_toml(),
     )
     path = tmp_path / "config.toml"

@@ -234,6 +234,7 @@ def cmd_init(a) -> None:
             timezone=a.timezone,
             language=language_tag(a.language) if a.language else host_language(),
             models_dir=Path(a.models).expanduser(),
+            device=a.device,
             settings=settings_toml(UPDATES[a.updates]),
         )
     )
@@ -267,6 +268,8 @@ def render_units(config: Config) -> dict[str, str]:
         "@PROFILES_KEY_CRED@": str(PROFILES_KEY_CRED),
         "@TIMEZONE@": config.timezone,
         "@LANG@": config.language.replace("-", "_") + ".UTF-8",
+        "@GPU@": "AddDevice=nvidia.com/gpu=all" if config.models_device == "gpu" else "# no GPU: [models] device = cpu",
+        "@CPU_ARGS@": "" if config.models_device == "gpu" else " --n-gpu-layers 0",
         "@BUILD@": BUILD,
         "@RELEASE@": str(RELEASE_NUMBER or ""),
     }
@@ -808,11 +811,14 @@ def cmd_doctor(a) -> None:
         if shutil.which("nvidia-ctk")
         else None
     )
-    check(
-        "NVIDIA GPU for containers (CDI)",
-        bool(cdi and "nvidia.com/gpu=all" in cdi.stdout),
-        "sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
-    )
+    if config.models_device == "gpu":
+        check(
+            "NVIDIA GPU for containers (CDI)",
+            bool(cdi and "nvidia.com/gpu=all" in cdi.stdout),
+            "sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
+        )
+    else:
+        print("ok   the model runs on the CPU ([models] device = cpu): slower replies")
     model = config.models_dir / "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
     check(f"model {model.name}", model.exists(), "sha models download")
     check("vision file", (config.models_dir / "Qwen3.6-35B-A3B-mmproj-F16.gguf").exists(), "sha models download")
@@ -888,6 +894,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--timezone", default="Europe/London")
     s.add_argument("--language", help="the browser's language, e.g. en-GB (default: this computer's)")
     s.add_argument("--models", default="~/sha-models")
+    s.add_argument(
+        "--device", choices=["gpu", "cpu"], default="gpu", help="where the model runs: the GPU, or RAM (slower)"
+    )
     s.add_argument("--app", default="https://app.sha.axxlabs.ai", help="where pairing links open the sha app")
     s.add_argument(
         "--updates",
