@@ -122,19 +122,9 @@ sha reads and writes Gmail, Calendar and Drive through Google's API, per person:
 own account, and their tasks only ever reach it. Every email, event or file change it makes is shown on a card
 and happens only once they approve it. Other providers (Outlook, Fastmail, IMAP) aren't supported.
 
-Google needs an "app" (OAuth client) to sign in through. Ask the user which:
-
-- **Axxlabs' app** (`sha mail setup --axxlabs`, nothing to make). Tell them, plainly:
-  - The sign-in comes back to this computer, and only this computer holds the access and talks to Google.
-    Axxlabs never receives it or any mail, and couldn't use it.
-  - Google shows Axxlabs only how many people use the app and how much, not who or what.
-  - If Axxlabs or Google turns the app off, everyone on it has to reconnect or make their own.
-  - Until Google reviews it, sign-in warns "unverified", and the app has room for 100 people across everyone
-    using it.
-  If setup says it isn't available yet, use their own.
-- **Their own app** (about 15 minutes, free): no one else involved. Steps A and B below.
-
-Then step C for each person. The console's wording changes now and then, so go by meaning, not exact labels.
+Google needs an OAuth client, an "app" registered in Google Cloud. Each household makes its own once. It's
+free and takes about 15 minutes. The user does it in their browser; you guide them, one step at a time. The
+console's wording changes now and then, so go by meaning, not exact labels.
 
 **A. Make the household's Google app (once).** Any Google account can own it, for example the person
 setting up. Everyone in the household can then connect their own Gmail through it.
@@ -164,8 +154,8 @@ commit it.
 - Have the user run it in their own terminal: `sha mail connect <person> [--email them@gmail.com]`. In
   Claude Code that's `! uv run sha mail connect <person>`. It prints a Google sign-in link and waits.
 - They open the link, pick their Google account and sign in.
-- Google warns "Google hasn't verified this app". That's expected, with either app. Advanced → Go to sha
-  (unsafe).
+- Google warns "Google hasn't verified this app". That's expected: it's the household's own app. Advanced →
+  Go to sha (unsafe).
 - They tick **every** permission box and press Continue.
 - In a browser on this computer, the page then says "Done" and the command finishes.
 - Signing in on another device (a phone) is fine too: the last page won't load. They copy that page's
