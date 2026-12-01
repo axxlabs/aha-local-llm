@@ -100,14 +100,15 @@ async def test_wakeups_wait_for_idle_and_a_quiet_one_leaves_only_its_action_line
     await runner.tick()
     await settle(agent)
     sent = llm.requests[0]["messages"]
-    assert "[This topic woke up on its own, check 1" in sent[-1]["content"]
+    assert "[This topic woke up on its own; the user isn't looking]" in sent[-1]["content"]
+    assert "check 1" not in sent[-1]["content"] and "The last check" not in sent[-1]["content"]
     assert "Tell me when Sam answers about Saturday" not in str(sent)  # fresh: its schedule alone (2026-12-01)
     assert agent.last_input == since  # a wakeup is no input
     assert not chat.sent and True not in chat.typed  # no message, no "working…"
     assert chat.woke == [True, False]  # only its topic's line says it works
     assert chat.acts and chat.details == 0  # only its ✓ lines show
     s = topics.get(fe, n)["schedule"]
-    assert s["last"] == "no reply from Sam yet" and s["checks"] == 1
+    assert "last" not in s and s["checks"] == 1  # no note kept for the next
     assert s["next"] == pytest.approx(time.time() + 15 * 60, abs=5)
     assert len(fe.load_context()["turns"]) == turns_before  # the topic's turns don't grow
 

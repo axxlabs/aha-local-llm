@@ -36,7 +36,6 @@ MAX_EVERY = 7 * 24 * 60
 MAX_AHEAD = 366 * 86400
 MAX_TITLE = 120
 MAX_PROMPT = 2000
-MAX_LAST = 4000  # the previous wakeup's whole note, given to the next one
 IDLE_AFTER = 5 * 60  # seconds without input from anyone before a wakeup runs
 CHECK_EVERY = 30.0
 NOW_EVERY = 1.0  # while a Run now waits for the model: it starts as soon as the model is free
@@ -49,25 +48,17 @@ NEVER = "never"
 OUTCOMES = ("waiting", "notify", "needs_you", "done", "failed")
 
 WAKE = (
-    "[This topic woke up on its own, check {n}{late}; the user isn't looking]\n"
-    "Waiting for: {title}\n\nHow to check: {prompt}\n\nDone when: {done_when}\n\n{last}"
+    "[This topic woke up on its own{late}; the user isn't looking]\n"
+    "Waiting for: {title}\n\nHow to check: {prompt}\n\nDone when: {done_when}\n\n"
     "Open and read it now; never answer from memory. "
     "Then call check_result with one outcome:\n"
     "waiting: one line on what you found; not shown. {again}\n"
-    "notify: news for the user; checks go on. Only what's new.\n"
+    "notify: news for the user; checks go on.\n"
     "needs_you: a question only the user can answer; checks pause until they do.\n"
     'done: "Done when" happened, and anything due then is done. {never}\n'
-    "failed: it can't happen any more (cancelled, sold out). A page that didn't load is waiting, unless it "
-    "didn't load last check either."
+    "failed: it can't happen any more (cancelled, sold out). A page that didn't load is waiting."
 )
 REPORT_RETRY = "[sha check] Call check_result now with the outcome and message. Don't mention this."
-LAST_TIME = "The last check ({when}) {how}:\n{note}\n\n"
-LAST_HOW = {
-    "waiting": "reported waiting",
-    "notify": "reported news, and this was sent to the user",
-    "needs_you": "asked the user, and they answered in this topic since",
-    "ended_early": "ended before it reported (stopped, interrupted, or no check_result); the last note",
-}
 NEVER_DONE = "It never ends: never report done."
 
 
@@ -367,9 +358,9 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
         return ToolResult(f"Not deferred: {MAX_SCHEDULED} topics already wake up on their own.", error=True)
     title, prompt, schedule, ends = got
     # Called again in a topic that checks: a rewrite (2026-12-01: wakeups start fresh, so what the person says in
-    # the topic reaches them only through it). Its count, start and last note carry on, and its addresses stay.
+    # the topic reaches them only through it). Its count and start carry on, and its addresses stay.
     old = schedule_of(ctx.account, n) or {}
-    kept = {k: old[k] for k in ("created", "checks", "last", "last_how", "last_at") if k in old}
+    kept = {k: old[k] for k in ("created", "checks", "last_how", "last_at") if k in old}
     # Its wakeups open only addresses this request was shown (SPEC §5.2 "Made-up addresses"): one written from
     # memory would be trusted by every wakeup (seen: a tracking address, a 404, the task ended).
     model_urls = _urls(prompt)
@@ -534,14 +525,10 @@ def register(reg: Registry) -> None:
 # ---- after a wakeup
 
 
-def _last(text: str) -> str:
-    return "\n".join(line.rstrip() for line in text.strip().splitlines())[:MAX_LAST]
-
-
 def finish(account: Account, n: int, outcome: str, message: str, stopped: bool) -> str:
     """After a wakeup: what to do with its message. "" when there's nothing to show (waiting, or it ended early);
-    else the outcome (notify, needs_you, done, failed), and the topic's state is set for it. Its note goes whole
-    to the next wakeup (SPEC §4.1)."""
+    else the outcome (notify, needs_you, done, failed), and the topic's state is set for it. Nothing of it goes
+    to the next wakeup (SPEC §4.1; 2026-12-01: a dated note made the next one date itself a day later)."""
     text = message.strip()
     kind = outcome if outcome in OUTCOMES and not stopped else "ended_early"
     s = schedule_of(account, n)
@@ -564,8 +551,7 @@ def finish(account: Account, n: int, outcome: str, message: str, stopped: bool) 
 
     def checked(s: dict) -> dict:
         return {
-            **{k: v for k, v in s.items() if k != "now"},
-            "last": _last(text) if text else s.get("last", ""),
+            **{k: v for k, v in s.items() if k not in ("now", "last")},  # no note kept for the next (2026-12-01)
             "last_how": kind,
             "last_at": now,
             "next": later or s["next"],  # a once waiting on the person: their answer ends it (resume)
@@ -640,15 +626,6 @@ def edit(account: Account, n: int, changes: dict) -> str:
     return ""
 
 
-def _last_line(s: dict, tz: ZoneInfo) -> str:
-    how = s.get("last_how", "")
-    if not how:
-        return ""
-    when = dates.for_model(dt.datetime.fromtimestamp(s.get("last_at") or s["next"], tz))
-    note = s.get("last") or "(nothing)"
-    return LAST_TIME.format(when=when, how=LAST_HOW.get(how, LAST_HOW["waiting"]), note=note)
-
-
 def wake_prompt(s: dict, now: float, tz: ZoneInfo) -> str:
     late = now - s["next"] > s["every"] * 60
     nxt = next_check(s, now)
@@ -661,11 +638,9 @@ def wake_prompt(s: dict, now: float, tz: ZoneInfo) -> str:
     return WAKE.format(
         done_when=done_when,
         never=NEVER_DONE if done_when == NEVER else "",
-        n=s.get("checks", 0) + 1,
         late=", later than planned: sha was busy" if late else "",
         title=s["title"],
         prompt=s["prompt"],
-        last=_last_line(s, tz),
         again=again,
     )
 
