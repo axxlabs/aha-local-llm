@@ -7,7 +7,8 @@ in (`create_scheduled_topic`, no card): what it waits for, how each wakeup check
 at least 5; or at given times: once, daily, weekly or monthly) and what ends it (or never). The model moves its own
 next check with `topic_next_check`. The schedule is the topic's own (topics.json).
 Wakeups run only when the household is idle (nobody typed or answered a card for 5 minutes, no request running), one
-at a time, in the topic, with its turns in view, so whatever the person wrote there since is read. A wakeup ends
+at a time, in the topic, fresh: its schedule alone, none of the topic's turns (what the person writes in the topic
+reaches it by sha rewriting the schedule, create_scheduled_topic again). A wakeup ends
 with check_result: waiting (only its ✓ action lines show), notify (news; it goes on), needs_you (a question; the
 topic waits on the person, its wakeups paused until they answer), done or failed (the schedule ends).
 """
@@ -50,7 +51,7 @@ OUTCOMES = ("waiting", "notify", "needs_you", "done", "failed")
 WAKE = (
     "[This topic woke up on its own, check {n}{late}; the user isn't looking]\n"
     "Waiting for: {title}\n\nHow to check: {prompt}\n\nDone when: {done_when}\n\n{last}"
-    "Follow what the user wrote in this topic since. Open and read it now; never answer from memory. "
+    "Open and read it now; never answer from memory. "
     "Then call check_result with one outcome:\n"
     "waiting: one line on what you found; not shown. {again}\n"
     "notify: news for the user; checks go on. Only what's new.\n"
@@ -365,9 +366,14 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
     if len(others) >= MAX_SCHEDULED:
         return ToolResult(f"Not deferred: {MAX_SCHEDULED} topics already wake up on their own.", error=True)
     title, prompt, schedule, ends = got
+    # Called again in a topic that checks: a rewrite (2026-12-01: wakeups start fresh, so what the person says in
+    # the topic reaches them only through it). Its count, start and last note carry on, and its addresses stay.
+    old = schedule_of(ctx.account, n) or {}
+    kept = {k: old[k] for k in ("created", "checks", "last", "last_how", "last_at") if k in old}
     # Its wakeups open only addresses this request was shown (SPEC §5.2 "Made-up addresses"): one written from
     # memory would be trusted by every wakeup (seen: a tracking address, a 404, the task ended).
-    model_urls, made_up = _urls(prompt), [u for u in _urls(prompt) if addresses.made_up(u, ctx.task.seen_urls)]
+    model_urls = _urls(prompt)
+    made_up = [u for u in model_urls if u not in old.get("links", []) and addresses.made_up(u, ctx.task.seen_urls)]
     if made_up:
         return ToolResult(
             f"Not deferred: {', '.join(made_up)} isn't in anything you read in this request or the user sent, so you "
@@ -387,6 +393,7 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
         "checks": 0,
         # What its wakeups may open: the prompt's addresses, all ones this request was shown.
         **({"links": model_urls} if model_urls else {}),
+        **kept,
     }
     s["next"] = next_check(s, now)
     if s["next"] is None:
@@ -395,7 +402,8 @@ async def create_scheduled_topic(args: dict, ctx: ToolContext) -> ToolResult:
     return ToolResult(
         f"Deferred: {describe(n, s, tz)} Wakeups run when the household is idle, so timing isn't exact. Tell the "
         "person briefly what you'll watch for.",
-        did=f"Set topic {n} to check on its own: {schedule_words(s)}, waiting for {title}",
+        did=f"{'Rewrote how topic {n} checks' if old else f'Set topic {n} to check on its own'}: "
+        f"{schedule_words(s)}, waiting for {title}",
     )
 
 
@@ -453,9 +461,11 @@ def register(reg: Registry) -> None:
             "('remind me at 6 to call Sam', 'every morning summarise my email'). When: `every_minutes` (an interval "
             "from now), or `repeat` with `at` (once, daily, weekly or monthly). Say in `done_when` what ends "
             "it, always: the event that closes it ('Sam replied about Saturday', 'the parcel is delivered', "
-            "'reminded once'), or 'never' for watching that goes on until the user stops it. Each wakeup sees this "
-            "topic's conversation and `prompt`: write in it what to look at (the site by its name, like fedex.com, "
-            "and how to find the page there; names, tracking codes) and how. Put an address in it only if you "
+            "'reminded once'), or 'never' for watching that goes on until the user stops it. Each wakeup starts "
+            "fresh: it sees `prompt`, not this conversation. Write in it all it needs: what to look at (the site by "
+            "its name, like fedex.com, and how to find the page there; names, tracking codes) and how. In a topic "
+            "that already checks, call it again to rewrite it when the user changes or answers something. Put an "
+            "address in it only if you "
             "opened it or the user sent it in this request: never one you put together. Wakeups run only while "
             "nobody is using sha, so timing isn't exact.",
             params(

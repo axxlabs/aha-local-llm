@@ -127,9 +127,11 @@ def build(
     now: dt.datetime | None = None,
     topic: int = 0,
     model: str = "",
+    fresh: bool = False,
 ) -> list[dict]:
-    """`topic`: the topic the run works in: only its turns are shown (SPEC §4.1)."""
-    turns = topic_turns(account.load_context()["turns"], topic)
+    """`topic`: the topic the run works in: only its turns are shown (SPEC §4.1). `fresh`: none (a wakeup starts
+    fresh, from its schedule alone; 2026-12-01, the person's call)."""
+    turns = [] if fresh else topic_turns(account.load_context()["turns"], topic)
     head = [
         {"role": "system", "content": system_prompt(model)},
         {"role": "user", "content": context_block(account, timezone, household, now)},

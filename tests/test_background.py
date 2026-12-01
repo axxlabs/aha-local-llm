@@ -101,7 +101,7 @@ async def test_wakeups_wait_for_idle_and_a_quiet_one_leaves_only_its_action_line
     await settle(agent)
     sent = llm.requests[0]["messages"]
     assert "[This topic woke up on its own, check 1" in sent[-1]["content"]
-    assert "Tell me when Sam answers about Saturday" in str(sent)  # the topic's own turns are in view
+    assert "Tell me when Sam answers about Saturday" not in str(sent)  # fresh: its schedule alone (2026-12-01)
     assert agent.last_input == since  # a wakeup is no input
     assert not chat.sent and True not in chat.typed  # no message, no "working…"
     assert chat.woke == [True, False]  # only its topic's line says it works
@@ -130,7 +130,8 @@ async def test_news_goes_into_the_topic_and_it_goes_on(runner, agent, llm, chat,
 async def test_a_question_waits_for_the_person_and_their_answer_reaches_the_next_wakeup(
     runner, agent, llm, chat, accounts
 ):
-    """The gap this design closes (SPEC §4.1): before, a check never saw the person's answer to its note."""
+    """The gap this design closes (SPEC §4.1): before, a check never saw the person's answer to its note. Wakeups
+    start fresh (2026-12-01): the answer reaches them through the schedule, rewritten in the topic."""
     fe = person(accounts)
     n = waiting_topic(fe)
     idle(agent)
@@ -144,11 +145,19 @@ async def test_a_question_waits_for_the_person_and_their_answer_reaches_the_next
     await runner.tick()  # paused while it waits on the person
     assert len(llm.requests) == 1
 
+    llm.call(
+        "create_scheduled_topic",
+        done_when="Sam confirmed a Sunday time",
+        waiting_for="Sam's confirmation",
+        prompt="Search the email for Sam's reply. The user said 17:00 is fine, and any time Sunday works.",
+        every_minutes=15,
+    )
     llm.answer("Got it: 17:00 Sunday works, and any time Sunday is fine.")
     await agent.inbound(fe, "17:00 is fine, and any time Sunday works", topic=n)
     await settle(agent)
     entry = topics.get(fe, n)
     assert entry["state"] == "scheduled" and not entry["schedule"].get("paused") and "question" not in entry
+    assert entry["schedule"]["checks"] == 1 and entry["schedule"]["last_how"] == "needs_you"  # a rewrite carries on
 
     topics.update(fe, n, lambda e: {**e, "schedule": {**e["schedule"], "next": time.time() - 1}})
     idle(agent)

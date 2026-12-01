@@ -427,7 +427,7 @@ class Agent:
 
     async def start_wake(self, account: Account, n: int, text: str) -> None:
         """Topic n wakes up on its own, while the household is idle or on Run now (SPEC §4.1): it runs in the topic,
-        with its turns in view, as this account."""
+        fresh (its schedule alone, none of its turns), as this account."""
         live = self.session(account)
         if live.task is not None:
             return
@@ -735,6 +735,7 @@ class Agent:
                 await self.llm.context_tokens(self.config.context_tokens),
                 topic=topic,
                 model=self.llm.model,
+                fresh=job is not None,
             )
             reply = await self.llm.chat(msgs, tools, who=account.address)
             self.session(account).last_tokens = reply.prompt_tokens
