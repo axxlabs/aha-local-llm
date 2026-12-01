@@ -87,8 +87,8 @@ Steps:
 3. **Configure.** `sha init --name <household> --timezone <tz> --updates <auto|notify|off> [--language <tag>]
    [--gateway <url> --app <url>]`. `--language` is the browser's language (what sites see); it defaults to
    this computer's own, so ask only if the household uses another. It prints the gateway key's fingerprint:
-   show it to the user and have them compare it with the one the gateway operator publishes (for the hosted
-   gateway: on the sha website). Don't confirm it yourself. A mismatch means stop.
+   show it to the user and have them compare it with the one the gateway operator publishes (for the hosted gateway:
+   `dig +short TXT _sha-gateway.axxlabs.ai`). Don't confirm it yourself. A mismatch means stop.
    It also creates the data key and prints a **recovery code** once. Tell the user to write it down or put it
    in their password manager now. Don't copy it anywhere yourself, don't repeat it in chat, and don't run
    `sha recovery-key --show`. With models kept elsewhere, add `--models <folder>`. If another sha install on
