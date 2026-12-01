@@ -23,6 +23,10 @@ Volume=@CONFIG@:/config/config.toml:ro
 Volume=%d/data-key:/run/sha/data-key:ro
 @GATEWAY_VOLUME@
 PodmanArgs=--memory=2g --pids-limit=256
+# Which build runs (SPEC §10.2), stamped by `sha install` here, not in the image: the build cache keeps an image
+# whose code didn't change, and its stamp with it (seen 2026-12-01: two installs later it still named an older commit).
+Environment=SHA_BUILD=@BUILD@
+Environment=SHA_RELEASE=@RELEASE@
 
 [Service]
 LoadCredentialEncrypted=data-key:@DATA_KEY_CRED@

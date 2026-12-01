@@ -246,6 +246,8 @@ def cmd_init(a) -> None:
 
 
 def render_units(config: Config) -> dict[str, str]:
+    from . import BUILD, RELEASE_NUMBER
+
     gateway_volume = ""
     if config.gateway_url.startswith("unix:"):
         # Mount the socket's folder, not the socket: a restarted gateway makes a new socket file.
@@ -265,6 +267,8 @@ def render_units(config: Config) -> dict[str, str]:
         "@PROFILES_KEY_CRED@": str(PROFILES_KEY_CRED),
         "@TIMEZONE@": config.timezone,
         "@LANG@": config.language.replace("-", "_") + ".UTF-8",
+        "@BUILD@": BUILD,
+        "@RELEASE@": str(RELEASE_NUMBER or ""),
     }
     out = {}
     for unit in UNITS:
@@ -329,11 +333,8 @@ def install() -> None:
     if not shutil.which("podman"):
         die("Podman is needed: sudo dnf install podman")
     print("Building the agent image…")
-    from . import BUILD, RELEASE_NUMBER
-
-    stamp = ["--build-arg", f"SHA_BUILD={BUILD}", "--build-arg", f"SHA_RELEASE={RELEASE_NUMBER or ''}"]
     subprocess.run(
-        ["podman", "build", "-q", "-t", AGENT_IMAGE, *stamp, "-f", str(DEPLOY / "Containerfile"), str(REPO)], check=True
+        ["podman", "build", "-q", "-t", AGENT_IMAGE, "-f", str(DEPLOY / "Containerfile"), str(REPO)], check=True
     )
     QUADLET_DIR.mkdir(parents=True, exist_ok=True)
     print("Building the browser image…")

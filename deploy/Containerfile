@@ -9,7 +9,4 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY sha_local ./sha_local
 RUN uv sync --frozen --no-dev
 ENV PATH=/opt/venv/bin:$PATH SHA_DATA_DIR=/data SHA_CONFIG_FILE=/config/config.toml
-ARG SHA_BUILD=unknown
-ARG SHA_RELEASE=
-ENV SHA_BUILD=$SHA_BUILD SHA_RELEASE=$SHA_RELEASE
 ENTRYPOINT ["sha", "run"]
