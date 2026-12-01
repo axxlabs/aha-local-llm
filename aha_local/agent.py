@@ -121,6 +121,12 @@ PHOTO_ONLY = "(sent a photo)"
 
 
 WOKE = "[This topic woke up on its own, check {n}]"  # a wakeup's turn, as later runs in the topic see it
+# After a wakeup, its result goes to the topic's own run, with the topic's history (2026-12-01, the person's call):
+# wakeups start fresh, so this is where the schedule is fixed. Nothing of it shows but what it changes.
+REVIEW = (
+    "[sha: this topic's check just reported {outcome}: {message}]\n"
+    "If its schedule needs changing, rewrite it with create_scheduled_topic. Otherwise reply only: OK"
+)
 
 
 @dataclass(frozen=True)
@@ -129,6 +135,7 @@ class Job:
     ✓ lines and cards, in the topic); its schedule decides what of its answer reaches the chat."""
 
     topic: int
+    result: dict = field(default_factory=dict, compare=False)  # what it reported, for the review after it
 
     def finish(self, account: Account, outcome: str, message: str, stopped: bool) -> str:
         """What to show of its answer: "" for nothing, else its outcome (background.finish)."""
@@ -461,6 +468,8 @@ class Agent:
             token = topics.TOPIC.set(topic or None)
             try:
                 await self._request(account, text, topic, job)
+                if job and job.result and background.schedule_of(account, topic):
+                    await self._request(account, REVIEW.format(**job.result), topic, review=True)
             finally:
                 topics.TOPIC.reset(token)
             job, live.wake = None, False  # a follow-up is the person's own message
@@ -517,17 +526,22 @@ class Agent:
         except Exception:
             log.warning("couldn't send a typing message")
 
-    async def _request(self, account: Account, text: str, topic: int, job: Job | None = None) -> None:
+    async def _request(
+        self, account: Account, text: str, topic: int, job: Job | None = None, review: bool = False
+    ) -> None:
         # The task's records in the transcript carry its id, so a message's details can be found (SPEC §3.8).
         token = TASK.set(secrets.token_hex(6))
         try:
-            await self._request_body(account, text, topic, job)
+            await self._request_body(account, text, topic, job, review)
         finally:
             TASK.reset(token)
 
-    async def _request_body(self, account: Account, text: str, topic: int, job: Job | None = None) -> None:
+    async def _request_body(
+        self, account: Account, text: str, topic: int, job: Job | None = None, review: bool = False
+    ) -> None:
+        """`review`: the topic's own run after a wakeup (REVIEW): quiet, its answer neither shown nor kept."""
         sent_before = self.session(account).sent
-        quiet = job is not None  # a wakeup: no "working…", no Details line; its ✓ lines and cards still show
+        quiet = job is not None or review  # no "working…", no Details line; its ✓ lines and cards still show
         record: list[str] = []  # what it changed, kept with its answer (SPEC §4 "What a request did")
         steps: list[dict] = []  # its thinking and tool calls, kept with its answer too (SPEC §4 "Request details")
         report: dict = {}  # a background check's check_result: {"outcome", "message"} (SPEC §3.4)
@@ -569,6 +583,10 @@ class Agent:
             else:
                 ended = "step_limit" if answer.startswith(messages.TOO_MANY_STEPS) else ""
             stopped = bool(ended)  # it didn't finish: the reason is `ended` (Stop raises CancelledError above)
+            if review:  # only what it changed shows, as its ✓ lines
+                await self._stop_typing(account, typing, quiet)
+                account.transcript({"kind": "answer", "text": answer, "job": "review", "quiet": True})
+                return
             if not answer.strip() and not job:
                 # After "✅ Save" there may be nothing to add; if they've heard nothing at all, say something
                 # (its ✓ lines are something).
@@ -578,6 +596,8 @@ class Agent:
             if job:
                 checks_before = (background.schedule_of(account, topic) or {}).get("checks", 0)
                 kind = job.finish(account, report.get("outcome", ""), report.get("message", answer), stopped)
+                if not stopped and report.get("outcome"):
+                    job.result.update(outcome=report["outcome"], message=report.get("message") or "(none)")
                 if not kind:
                     # Nothing to tell yet: only its ✓ lines show, and the topic's turns don't grow (SPEC §4.1).
                     account.transcript({"kind": "answer", "text": "", "job": "wake", "quiet": True})

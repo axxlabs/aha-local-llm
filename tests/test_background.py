@@ -97,6 +97,7 @@ async def test_wakeups_wait_for_idle_and_a_quiet_one_leaves_only_its_action_line
     turns_before = len(fe.load_context()["turns"])
     llm.call("current_time")
     llm.call("check_result", outcome="waiting", message="no reply from Sam yet")
+    llm.answer("OK")  # the topic's own run, after it (2026-12-01)
     await runner.tick()
     await settle(agent)
     sent = llm.requests[0]["messages"]
@@ -105,7 +106,10 @@ async def test_wakeups_wait_for_idle_and_a_quiet_one_leaves_only_its_action_line
     assert "Tell me when Sam answers about Saturday" not in str(sent)  # fresh: its schedule alone (2026-12-01)
     assert agent.last_input == since  # a wakeup is no input
     assert not chat.sent and True not in chat.typed  # no message, no "working…"
-    assert chat.woke == [True, False]  # only its topic's line says it works
+    assert chat.woke == [True, False, True, False]  # only its topic's line says it works (the check, its review)
+    review = str(llm.requests[2]["messages"])
+    assert "Tell me when Sam answers about Saturday" in review  # the review has the topic's history
+    assert "this topic's check just reported waiting: no reply from Sam yet" in review
     assert chat.acts and chat.details == 0  # only its ✓ lines show
     s = topics.get(fe, n)["schedule"]
     assert "last" not in s and s["checks"] == 1  # no note kept for the next
@@ -113,7 +117,7 @@ async def test_wakeups_wait_for_idle_and_a_quiet_one_leaves_only_its_action_line
     assert len(fe.load_context()["turns"]) == turns_before  # the topic's turns don't grow
 
     await runner.tick()  # not due yet: nothing runs, however idle
-    assert len(llm.requests) == 2
+    assert len(llm.requests) == 3
 
 
 async def test_news_goes_into_the_topic_and_it_goes_on(runner, agent, llm, chat, accounts):
@@ -137,6 +141,7 @@ async def test_a_question_waits_for_the_person_and_their_answer_reaches_the_next
     n = waiting_topic(fe)
     idle(agent)
     llm.call("check_result", outcome="needs_you", message="Sam offered 17:00 Sunday. OK?")
+    llm.answer("OK")
     await runner.tick()
     await settle(agent)
     entry = topics.get(fe, n)
@@ -144,7 +149,7 @@ async def test_a_question_waits_for_the_person_and_their_answer_reaches_the_next
     assert entry["schedule"]["paused"] is True
     idle(agent)
     await runner.tick()  # paused while it waits on the person
-    assert len(llm.requests) == 1
+    assert len(llm.requests) == 2  # the check and its review
 
     llm.call(
         "create_scheduled_topic",
@@ -163,9 +168,10 @@ async def test_a_question_waits_for_the_person_and_their_answer_reaches_the_next
     topics.update(fe, n, lambda e: {**e, "schedule": {**e["schedule"], "next": time.time() - 1}})
     idle(agent)
     llm.call("check_result", outcome="waiting", message="sent Sam the yes, waiting for his confirmation")
+    llm.answer("OK")
     await runner.tick()
     await settle(agent)
-    assert "any time Sunday works" in str(llm.requests[-1]["messages"])  # the person's answer is in view
+    assert "any time Sunday works" in str(llm.requests[-2]["messages"])  # the person's answer is in view
 
 
 async def test_done_ends_the_schedule_and_the_topic_says_so(runner, agent, llm, chat, accounts):
@@ -207,6 +213,7 @@ async def test_a_message_waits_for_a_running_check_and_runs_right_after(runner, 
 
     llm.chat = slow
     llm.call("check_result", outcome="waiting", message="no reply from Sam yet")
+    llm.answer("OK")  # its review
     await runner.tick()
     await asyncio.sleep(0.05)
     assert agent.busy() and not agent.running  # a wakeup runs; no person's request does
@@ -244,9 +251,10 @@ async def test_the_persons_run_now_edit_and_stop(runner, agent, llm, chat, accou
     assert actions.run_topic_now(fe, n, via="topic")
     agent.last_input = time.time()  # someone is using sha: Run now doesn't wait for idle
     llm.call("check_result", outcome="waiting", message="nothing yet")
+    llm.answer("OK")
     await runner.tick()
     await settle(agent)
-    assert len(llm.requests) == 1 and topics.get(fe, n)["schedule"]["next"] == planned  # it keeps its time
+    assert len(llm.requests) == 2 and topics.get(fe, n)["schedule"]["next"] == planned  # it keeps its time
     assert actions.stop_topic(fe, n, via="topic")
     assert "schedule" not in topics.get(fe, n) and topics.get(fe, n)["state"] == ""
     assert not actions.stop_topic(fe, n, via="topic")
