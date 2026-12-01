@@ -247,7 +247,7 @@ async def test_a_human_check_left_unanswered_goes_back_once(setup, llm, chat, ac
     card = (await chat.next()).card
     assert card and card["kind"] == "check"
     first = tool_results(llm)[0]
-    assert "can't tell why" not in first  # the 403 is the check, not a page that won't load
+    assert "Cause unknown" not in first  # the 403 is the check, not a page that won't load
     assert "you haven't called browser_human_check" in json.dumps(llm.requests[2]["messages"])
     await agent.approval_reply(fe, card["id"], "decline")
     await settle(agent)

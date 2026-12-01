@@ -48,26 +48,18 @@ NEVER = "never"
 OUTCOMES = ("waiting", "notify", "needs_you", "done", "failed")
 
 WAKE = (
-    "[This topic woke up on its own, check {n}{late}; the user isn't looking at the chat]\n"
+    "[This topic woke up on its own, check {n}{late}; the user isn't looking]\n"
     "Waiting for: {title}\n\nHow to check: {prompt}\n\nDone when: {done_when}\n\n{last}"
-    "The conversation above is this topic so far: what the user wrote in it since it was set up changes what to "
-    "do. Check now: open and read what you're checking before you answer, never answer from memory. Finish by "
-    "calling check_result with one outcome and its message:\n"
-    "waiting: one line on what you found, when it hasn't happened yet. Nothing is shown to the user. {again}\n"
-    "notify: the message for the user, when there's news and it goes on. Only what's new since last time.\n"
-    "needs_you: the question for the user, when you can't go on without their answer (a choice, a detail only "
-    "they know). Checks pause until they answer in this topic.\n"
-    'done: the message for the user, when what "Done when" says has happened (and what was to be done then is '
-    "done). {never}\n"
-    "failed: the message for the user, when it can't happen any more (cancelled, delivered elsewhere, sold out "
-    "for good). A page that didn't load or that you couldn't find isn't that: report waiting with what went "
-    "wrong, and the next check tries again (from the site's home page). Only if the last check couldn't read it "
-    "either, report failed."
+    "Follow what the user wrote in this topic since. Open and read it now; never answer from memory. "
+    "Then call check_result with one outcome:\n"
+    "waiting: one line on what you found; not shown. {again}\n"
+    "notify: news for the user; checks go on. Only what's new.\n"
+    "needs_you: a question only the user can answer; checks pause until they do.\n"
+    'done: "Done when" happened, and anything due then is done. {never}\n'
+    "failed: it can't happen any more (cancelled, sold out). A page that didn't load is waiting, unless it "
+    "didn't load last check either."
 )
-REPORT_RETRY = (
-    "[sha check] You haven't called check_result. Call it now with the outcome that fits what you found (waiting "
-    "when what you wait for hasn't happened yet) and the message, and never mention this check."
-)
+REPORT_RETRY = "[sha check] Call check_result now with the outcome and message. Don't mention this."
 LAST_TIME = "The last check ({when}) {how}:\n{note}\n\n"
 LAST_HOW = {
     "waiting": "reported waiting",
@@ -75,10 +67,7 @@ LAST_HOW = {
     "needs_you": "asked the user, and they answered in this topic since",
     "ended_early": "ended before it reported (stopped, interrupted, or no check_result); the last note",
 }
-NEVER_DONE = (
-    'This topic has no end ("Done when: never"): it goes on until the user stops it, so never report done; '
-    "report notify for news."
-)
+NEVER_DONE = "It never ends: never report done."
 
 
 # ---- the schedule, in its topic
@@ -656,7 +645,7 @@ def wake_prompt(s: dict, now: float, tz: ZoneInfo) -> str:
     again = (
         f"The next check is {dates.for_model(dt.datetime.fromtimestamp(nxt, tz))}."
         if nxt
-        else "This is its last check: to check again, call topic_next_check first."
+        else "Last check: call topic_next_check to check again."
     )
     done_when = s["done_when"]
     return WAKE.format(
