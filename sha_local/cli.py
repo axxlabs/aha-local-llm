@@ -239,7 +239,9 @@ def cmd_init(a) -> None:
         )
     )
     HOME_CONFIG.chmod(0o600)
-    HOME_DATA.mkdir(parents=True, exist_ok=True)
+    from .migrations import start
+
+    start(HOME_DATA)  # born at today's storage version (SPEC §3.8.3)
     HOME_DATA.chmod(0o700)
     print(f"Wrote {HOME_CONFIG}.")
     ensure_data_key()

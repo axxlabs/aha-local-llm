@@ -137,3 +137,25 @@ def test_the_assistants_messages_say_sha(tmp_path):
     assert upgrade(v) == ["role_sha"]
     assert [e["item"]["role"] for e in acct.read_transcript()] == ["me", "sha"]
     assert upgrade(v) == []
+
+
+def test_a_folder_started_by_init_stays_new_when_other_parts_write_first(tmp_path):
+    """Seen 2026-12-01: `sha install` made the browser profiles' folder inside the data folder before the agent's
+    first start, and release 1 refused its own new install as old data. The folder is born versioned."""
+    data = tmp_path / "data"
+    migrations.start(data)  # what `sha init` does
+    (data / "browser-profiles.enc").mkdir()  # what `sha install` does
+    (data / "browser-profiles.enc" / "gocryptfs.conf").write_text("{}")
+    key = tmp_path / "key"
+    key.write_bytes(os.urandom(32))
+    v = Vault.open(data, key)  # the agent's first start
+    assert version(data) == LATEST and upgrade(v) == []
+
+
+def test_an_unmarked_folder_with_data_is_still_refused(tmp_path):
+    data = tmp_path / "data"
+    (data / "accounts").mkdir(parents=True)
+    key = tmp_path / "key"
+    key.write_bytes(os.urandom(32))
+    with pytest.raises(OlderData):
+        Vault.open(data, key)

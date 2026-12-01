@@ -72,6 +72,12 @@ cat > /usr/local/bin/sha <<EOF
 #!/bin/sh
 # sha's CLI on a release install (SPEC §3.6): it runs as the sha user. Made by setup-sha-user.sh.
 uid=\$(id -u sha) || exit 1
+# Logs are read as whoever asks, not as sha: a system user's services log to the system journal (systemd keeps
+# a journal of its own only for UIDs from 1000), which sha can't read and an admin (wheel, adm) or root can.
+if [ "\${1:-}" = logs ]; then
+  case "\${2:-agent}" in agent|llm|browser) ;; *) echo "usage: sha logs [agent|llm|browser]" >&2; exit 2 ;; esac
+  exec journalctl _UID=\$uid _SYSTEMD_USER_UNIT=sha-\${2:-agent}.service -n 100 -f
+fi
 set -- env HOME=$HOME_SHA XDG_RUNTIME_DIR=/run/user/\$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$uid/bus \\
   PATH=$(dirname "$UV"):/usr/local/bin:/usr/bin:/bin \\
   sh -c 'cd $HOME_SHA && exec $HOME_SHA/releases/current/.venv/bin/sha "\$@"' sha "\$@"

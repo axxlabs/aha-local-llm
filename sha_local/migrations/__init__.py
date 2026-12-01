@@ -91,15 +91,21 @@ def _set_version(root: Path, number: int) -> None:
     tmp.replace(marker)
 
 
+def start(root: Path) -> None:
+    """A data folder is born at today's version, by whoever makes it (`sha init`, or the agent finding none): other
+    parts write into it before the agent first opens it (`sha install` makes the browser profiles' folder), and an
+    unmarked folder that isn't empty reads as old data (seen 2026-12-01: release 1 refused its own new install)."""
+    root.mkdir(parents=True, exist_ok=True)
+    if not (root / FORMAT_FILE).exists() and not any(root.iterdir()):
+        _set_version(root, LATEST)
+
+
 def upgrade(vault: Vault) -> list[str]:
     """Bring the folder to LATEST. Returns the names of the scripts that changed something."""
-    vault.root.mkdir(parents=True, exist_ok=True)
+    start(vault.root)
     at = version(vault.root)
     if at > LATEST:
         raise NewerData(f"the data folder is at storage version {at}; this build of sha knows up to {LATEST}")
-    if at == 0 and not any(p.name != FORMAT_FILE for p in vault.root.iterdir()):
-        _set_version(vault.root, LATEST)  # a new folder: today's shape from the start
-        return []
     if at < BASELINE:
         raise OlderData(
             f"the data folder is at storage version {at}, from a development build before {BASELINE}; "
