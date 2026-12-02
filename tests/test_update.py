@@ -34,7 +34,7 @@ def sign(key: Path, manifest: Path) -> None:
     )
 
 
-def make_release(tmp: Path, key: Path, n: int, storage: int = 17, tamper: bool = False) -> update.Latest:
+def make_release(tmp: Path, key: Path, n: int, storage: int = 17, tamper: bool = False, root: int = 0) -> update.Latest:
     """A release as `scripts/release.sh` publishes it, served from files."""
     src = tmp / f"src-{n}" / f"sha-local-llm-release-{n}"
     (src / "deploy").mkdir(parents=True)
@@ -49,6 +49,7 @@ def make_release(tmp: Path, key: Path, n: int, storage: int = 17, tamper: bool =
                 "release": n,
                 "archive": {"name": archive.name, "sha256": update.sha256(archive)},
                 "storage": storage,
+                "root": root,
             }
         )
     )
@@ -97,7 +98,7 @@ def test_an_archive_that_doesnt_match_the_manifest_is_refused(tmp_path):
         update.fetch_release(latest, into, signers)
 
 
-def rig(tmp_path, monkeypatch, healthy: bool, storage: int):
+def rig(tmp_path, monkeypatch, healthy: bool, storage: int, root: int = 0, root_installed: int = 0):
     """A release-1 install in a fake home, offered release 2."""
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
@@ -111,7 +112,7 @@ def rig(tmp_path, monkeypatch, healthy: bool, storage: int):
     monkeypatch.setattr(update, "RELEASE_NUMBER", 1)
     monkeypatch.setattr(update, "prepare", lambda target: None)
     monkeypatch.setattr(update, "state_file", lambda: home / "update.json")
-    latest = make_release(tmp_path, key, 2, storage=storage)
+    latest = make_release(tmp_path, key, 2, storage=storage, root=root)
     monkeypatch.setattr(update, "fetch_latest", lambda: latest)
     data = home / "data"
     data.mkdir()
@@ -133,6 +134,7 @@ def rig(tmp_path, monkeypatch, healthy: bool, storage: int):
             stop=lambda: None,
             data=data,
             log=lambda *a: None,
+            root_installed=lambda: root_installed,
         )
 
     return home, data, installed, run
@@ -158,6 +160,53 @@ def test_no_copy_when_the_release_doesnt_migrate(tmp_path, monkeypatch):
     home, _, _, run = rig(tmp_path, monkeypatch, healthy=True, storage=17)
     assert run() == 2
     assert not (home / "backups").exists()
+
+
+def test_a_release_needing_a_newer_root_setup_changes_nothing(tmp_path, monkeypatch):
+    """SPEC §3.9: the updater can't change root's files; it stops before the copy and the switch."""
+    home, data, installed, run = rig(tmp_path, monkeypatch, healthy=True, storage=18, root=2, root_installed=1)
+    with pytest.raises(update.UpdateError, match=r"setup-key\.sh --owner sha") as e:
+        run()
+    assert str(home / "releases" / "2" / "deploy" / "setup-key.sh") in str(e.value)
+    assert installed == [] and (home / "releases" / "current").resolve().name == "1"
+    assert not (home / "backups").exists() and (data / "memory.json").read_text() == "before"
+    assert json.loads((home / "update.json").read_text())["blocked"] == {"release": 2, "root": 2}
+
+
+def test_a_blocked_release_isnt_downloaded_again_until_root_setup_is_enough(tmp_path, monkeypatch):
+    state = {"root": 0}
+    home, _, installed, _run = rig(tmp_path, monkeypatch, healthy=True, storage=18, root=1)
+    real_fetch = update.fetch_release
+    fetched: list[int] = []
+    monkeypatch.setattr(update, "fetch_release", lambda *a: fetched.append(1) or real_fetch(*a))
+
+    def attempt():
+        return update.run(
+            False,
+            healthy=lambda s: True,
+            idle=lambda: True,
+            install_and_restart=lambda d: installed.append(d.name),
+            stop=lambda: None,
+            data=home / "data",
+            log=lambda *a: None,
+            root_installed=lambda: state["root"],
+        )
+
+    for _ in range(2):  # the second day: no download
+        with pytest.raises(update.UpdateError, match="root setup"):
+            attempt()
+    assert fetched == [1]
+    state["root"] = 1  # root ran the setup: the same release now installs
+    assert attempt() == 2 and installed == ["2"]
+    assert json.loads((home / "update.json").read_text())["blocked"] is None
+
+
+def test_the_helpers_version_is_the_one_the_manifest_asks_for():
+    import subprocess
+
+    helper = Path(__file__).parents[1] / "deploy" / "sha-key"
+    out = subprocess.run([str(helper), "version"], capture_output=True, text=True)
+    assert out.returncode == 0 and int(out.stdout) == update.ROOT_SETUP
 
 
 def test_a_hot_staging_install_isnt_updated(monkeypatch):

@@ -7,12 +7,18 @@
 #
 #   sha-key seal <data-key|profiles-key>   key on stdin: seal it, check it, publish it; prints host+tpm2 or host
 #   sha-key load                           unseal every sealed key and publish it (sha-key.service, at boot)
+#   sha-key version                        the setup version this installed helper is (anyone may ask)
 #
 # Sealed with system-scope systemd-creds (host key + TPM) into /etc/sha/<name>.cred; published as /run/sha/<name>,
 # mode 0400, owned by the account named in /etc/sha/owner. As root the paths are fixed; anyone else (the tests)
 # must name them in SHA_KEY_DIR and SHA_KEY_RUN and gets no chown.
 set -euo pipefail
 umask 077
+
+# What a release's update checks (manifest "root", SPEC §10.2): raise it when this file or its unit change, and
+# keep it equal to ROOT_SETUP in sha_local/update.py (a test compares them).
+SETUP_VERSION=1
+if [ "${1:-}" = version ]; then echo "$SETUP_VERSION"; exit 0; fi
 
 die() { echo "sha-key: $*" >&2; exit 1; }
 

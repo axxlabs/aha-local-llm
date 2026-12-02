@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .config import DEFAULT_TOML, HOME_CONFIG, HOME_DATA, Config, host_language, language_tag, settings_toml
+from .update import ROOT_HELPER
 
 REPO = Path(__file__).resolve().parents[1]
 DEPLOY = REPO / "deploy"
@@ -38,7 +39,7 @@ BROWSER_IMAGE = "localhost/sha-browser:latest"
 # The keys (SPEC §3.8.1): sealed by root in KEY_DIR, published unsealed for this account in KEY_RUN (memory).
 KEY_DIR = Path(os.environ.get("SHA_KEY_DIR", "/etc/sha"))
 KEY_RUN = Path(os.environ.get("SHA_KEY_RUN", "/run/sha"))
-KEY_HELPER = Path("/usr/local/libexec/sha-key")
+KEY_HELPER = ROOT_HELPER
 PROFILES_KEY_CRED = KEY_DIR / "profiles-key.cred"
 PROFILES_ENC = HOME_DATA / "browser-profiles.enc"  # each person's browser profile, encrypted (SPEC §3.4)
 AGENT_IMAGE = "localhost/sha-agent:latest"

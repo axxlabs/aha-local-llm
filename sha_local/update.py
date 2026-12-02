@@ -28,6 +28,11 @@ API = "https://api.github.com/repos/axxlabs/sha-local-llm/releases/latest"
 SIGNER = "release@axxlabs.ai"
 NAMESPACE = "sha-release"
 TAG = re.compile(r"^release-(\d+)$")
+# What the root side of an install is (SPEC §3.8.1, §10.2): deploy/sha-key and its unit, installed by
+# deploy/setup-key.sh. A release says in its manifest which version it needs; the updater can't change root's
+# files, so it refuses to switch to a release that needs a newer one.
+ROOT_SETUP = 1
+ROOT_HELPER = Path("/usr/local/libexec/sha-key")
 HEALTH_SECONDS = 300
 KEEP_BACKUPS = 2
 
@@ -178,6 +183,25 @@ def storage_version(data: Path) -> int:
         return 0
 
 
+def installed_root_setup() -> int:
+    """The version of the helper root installed (0: none, or one from before versions)."""
+    try:
+        r = subprocess.run([str(ROOT_HELPER), "version"], capture_output=True, text=True, timeout=10)
+        return int(r.stdout.strip()) if r.returncode == 0 else 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def check_root_setup(release: int, needed: int, installed: int, target: Path) -> None:
+    if installed < needed:
+        write_state(blocked={"release": release, "root": needed})
+        raise UpdateError(
+            f"release {release} needs sha's root setup updated (version {needed}, installed {installed}); "
+            f"nothing was changed and release {RELEASE_NUMBER} keeps running. Run: "
+            f"sudo {target / 'deploy' / 'setup-key.sh'} --owner sha"
+        )
+
+
 def needs_backup(manifest: dict, data: Path) -> bool:
     """The new release migrates the data folder past where it is: an older build couldn't read it after."""
     return int(manifest.get("storage", 0)) > storage_version(data)
@@ -259,10 +283,19 @@ def status_line() -> str | None:
 # ---- one update
 
 
-def run(check_only: bool, healthy, idle, install_and_restart, stop, data: Path, log=print) -> int | None:
+def run(
+    check_only: bool,
+    healthy,
+    idle,
+    install_and_restart,
+    stop,
+    data: Path,
+    log=print,
+    root_installed=installed_root_setup,
+) -> int | None:
     """Update to the newest release; returns the release now running, or None when nothing changed.
-    `healthy(seconds)`, `idle()`, `install_and_restart(release_dir)` and `stop()` come from the CLI (tests
-    replace them)."""
+    `healthy(seconds)`, `idle()`, `install_and_restart(release_dir)`, `stop()` and `root_installed()` come from the
+    CLI (tests replace them)."""
     if RELEASE_NUMBER is None:
         raise UpdateError("this is a hot-staging install: pull, then `sha install --when-idle`")
     if not has_key():
@@ -275,11 +308,16 @@ def run(check_only: bool, healthy, idle, install_and_restart, stop, data: Path, 
     if check_only:
         log(f"Release {latest.release} is out; this is release {RELEASE_NUMBER}.")
         return None
-    log(f"Updating from release {RELEASE_NUMBER} to {latest.release}…")
     target = releases_dir() / str(latest.release)
+    blocked = read_state().get("blocked") or {}
+    if blocked.get("release") == latest.release and root_installed() < blocked.get("root", 0):
+        check_root_setup(latest.release, blocked["root"], root_installed(), target)  # asked already: don't fetch again
+    log(f"Updating from release {RELEASE_NUMBER} to {latest.release}…")
     with tempfile.TemporaryDirectory() as tmp:
         manifest, archive = fetch_release(latest, Path(tmp), signers_file())
         unpack(archive, target)
+    # Before anything else changes (no copy, no switch): root's side must be new enough for this release.
+    check_root_setup(latest.release, int(manifest.get("root", 0)), root_installed(), target)
     prepare(target)
     previous = current().resolve()
     log("Waiting until the household is idle…")
@@ -294,7 +332,7 @@ def run(check_only: bool, healthy, idle, install_and_restart, stop, data: Path, 
         log(f"Installing release {latest.release} failed: {e}")
         ok = False
     if ok:
-        write_state(installed=latest.release, error=None)
+        write_state(installed=latest.release, error=None, blocked=None)
         log(f"Release {latest.release} is running.")
         return latest.release
     log(f"Release {latest.release} isn't healthy; putting release {RELEASE_NUMBER} back.")
