@@ -88,7 +88,7 @@ def fake_creds(bin_dir: Path, tpm: bool = False) -> None:
         f.chmod(0o755)
 
 
-def run_helper(tmp_path: Path, *args: str, stdin: bytes = b"", tpm: bool = False):
+def run_helper(tmp_path: Path, *args: str, stdin: bytes = b"", tpm: bool = False, owners=("alice",)):
     import os
     import subprocess
 
@@ -100,34 +100,53 @@ def run_helper(tmp_path: Path, *args: str, stdin: bytes = b"", tpm: bool = False
         "SHA_KEY_DIR": str(tmp_path / "etc"),
         "SHA_KEY_RUN": str(tmp_path / "run"),
     }
+    (tmp_path / "etc" / "owners").mkdir(parents=True, exist_ok=True)
+    for owner in owners:
+        (tmp_path / "etc" / "owners" / owner).touch()
     helper = Path(__file__).parents[1] / "deploy" / "sha-key"
     return subprocess.run([str(helper), *args], input=stdin, env=env, capture_output=True)
 
 
 def test_the_key_helper_seals_checks_and_publishes(tmp_path):
-    """SPEC §3.8.1: sealed by root in /etc/sha, published only in memory (/run/sha), 0400."""
+    """SPEC §3.8.1: sealed by root in /etc/sha/<account>, published only in memory (/run/sha/<account>), 0400."""
     key = bytes(range(32))  # binary, a NUL included
-    r = run_helper(tmp_path, "seal", "data-key", stdin=key, tpm=True)
+    r = run_helper(tmp_path, "seal", "alice", "data-key", stdin=key, tpm=True)
     assert r.returncode == 0, r.stderr
     assert r.stdout.decode().strip() == "host+tpm2"
-    published = tmp_path / "run" / "data-key"
+    published = tmp_path / "run" / "alice" / "data-key"
     assert published.read_bytes() == key and (published.stat().st_mode & 0o777) == 0o400
-    assert (tmp_path / "etc" / "data-key.cred").read_bytes() != key
+    assert (tmp_path / "etc" / "alice" / "data-key.cred").read_bytes() != key
     assert not list((tmp_path / "run").glob(".work.*"))  # no plaintext left behind
     published.unlink()
     assert run_helper(tmp_path, "load").returncode == 0  # at boot
     assert published.read_bytes() == key
 
 
-def test_the_key_helper_refuses_other_names_and_a_bad_seal(tmp_path):
-    assert run_helper(tmp_path, "seal", "../../etc/passwd", stdin=b"x").returncode != 0
-    assert run_helper(tmp_path, "seal", "data-key", stdin=b"").returncode != 0
+def test_two_accounts_on_one_computer_keep_their_own_keys(tmp_path):
+    """A release install (`sha`) and the developer's own hot-staging install can share a computer."""
+    both = ("sha", "dev")
+    assert run_helper(tmp_path, "seal", "sha", "data-key", stdin=b"a" * 32, owners=both).returncode == 0
+    assert run_helper(tmp_path, "seal", "dev", "data-key", stdin=b"b" * 32, owners=both).returncode == 0
+    assert (tmp_path / "run" / "sha" / "data-key").read_bytes() == b"a" * 32
+    assert (tmp_path / "run" / "dev" / "data-key").read_bytes() == b"b" * 32
+    for f in (tmp_path / "run").glob("*/data-key"):
+        f.unlink()
+    assert run_helper(tmp_path, "load", owners=both).returncode == 0  # at boot: every registered account
+    assert (tmp_path / "run" / "sha" / "data-key").read_bytes() == b"a" * 32
+    assert (tmp_path / "run" / "dev" / "data-key").read_bytes() == b"b" * 32
+
+
+def test_the_key_helper_refuses_other_names_accounts_and_a_bad_seal(tmp_path):
+    assert run_helper(tmp_path, "seal", "alice", "../../etc/passwd", stdin=b"x").returncode != 0
+    assert run_helper(tmp_path, "seal", "alice", "data-key", stdin=b"").returncode != 0
+    assert run_helper(tmp_path, "seal", "mallory", "data-key", stdin=b"x").returncode != 0  # not registered
+    assert run_helper(tmp_path, "seal", "../alice", "data-key", stdin=b"x").returncode != 0
     # a cred sealed under another name doesn't unseal as this one: load fails, nothing is published
-    (tmp_path / "etc").mkdir()
-    (tmp_path / "etc" / "data-key.cred").write_bytes(b"profiles-key\nsecret")
+    (tmp_path / "etc" / "alice").mkdir(parents=True)
+    (tmp_path / "etc" / "alice" / "data-key.cred").write_bytes(b"profiles-key\nsecret")
     r = run_helper(tmp_path, "load")
-    assert r.returncode == 1 and b"can't unseal data-key" in r.stderr
-    assert not (tmp_path / "run" / "data-key").exists()
+    assert r.returncode == 1 and b"can't unseal alice's data-key" in r.stderr
+    assert not (tmp_path / "run" / "alice" / "data-key").exists()
 
 
 def test_older_installs_keys_move_to_root_sealing(tmp_path, monkeypatch):

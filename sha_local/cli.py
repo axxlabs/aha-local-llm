@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import getpass
 import hashlib
 import json
 import os
@@ -37,8 +38,9 @@ UNITS = [
 SERVICES = ["sha-agent", "sha-browser", "sha-llm"]
 BROWSER_IMAGE = "localhost/sha-browser:latest"
 # The keys (SPEC §3.8.1): sealed by root in KEY_DIR, published unsealed for this account in KEY_RUN (memory).
-KEY_DIR = Path(os.environ.get("SHA_KEY_DIR", "/etc/sha"))
-KEY_RUN = Path(os.environ.get("SHA_KEY_RUN", "/run/sha"))
+ACCOUNT = getpass.getuser()  # a release install's `sha`, or the developer's own login: both can share a computer
+KEY_DIR = Path(os.environ.get("SHA_KEY_DIR", "/etc/sha")) / ACCOUNT
+KEY_RUN = Path(os.environ.get("SHA_KEY_RUN", "/run/sha")) / ACCOUNT
 KEY_HELPER = ROOT_HELPER
 PROFILES_KEY_CRED = KEY_DIR / "profiles-key.cred"
 PROFILES_ENC = HOME_DATA / "browser-profiles.enc"  # each person's browser profile, encrypted (SPEC §3.4)
@@ -102,7 +104,7 @@ def seal_data_key(key: bytes, name: str = "data-key") -> str:
     account in KEY_RUN; returns which."""
     if not KEY_HELPER.exists():
         die(f"The key helper isn't installed: run `sudo {DEPLOY / 'setup-key.sh'}`.")
-    cmd = [str(KEY_HELPER), "seal", name]
+    cmd = [str(KEY_HELPER), "seal", ACCOUNT, name]
     r = subprocess.run(cmd if os.geteuid() == 0 else ["sudo", "-n", *cmd], input=key, capture_output=True)
     if r.returncode != 0:
         die(f"Sealing the {name} failed: {r.stderr.decode(errors='replace').strip()}")

@@ -79,7 +79,7 @@ class Vault:
         run before anything reads it."""
         if not key_file.exists():
             raise RestError(
-                f"no data key at {key_file}: sha-key.service unseals it from /etc/sha/data-key.cred at boot "
+                f"no data key at {key_file}: sha-key.service unseals it from /etc/sha/<account>/data-key.cred at boot "
                 "(run `sha install` to create one)"
             )
         vault = cls(root, key_file.read_bytes())

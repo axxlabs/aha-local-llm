@@ -5,13 +5,15 @@
 # The only thing that touches sha's sealed keys (SPEC §3.8.1). Installed root-owned at
 # /usr/local/libexec/sha-key by deploy/setup-key.sh.
 #
-#   sha-key seal <data-key|profiles-key>   key on stdin: seal it, check it, publish it; prints host+tpm2 or host
-#   sha-key load                           unseal every sealed key and publish it (sha-key.service, at boot)
-#   sha-key version                        the setup version this installed helper is (anyone may ask)
+#   sha-key seal <account> <data-key|profiles-key>   key on stdin: seal it, check it, publish it; prints host+tpm2 or host
+#   sha-key load [account]                           unseal every sealed key (of one account, or all) and publish it
+#   sha-key version                                  the setup version this installed helper is (anyone may ask)
 #
-# Sealed with system-scope systemd-creds (host key + TPM) into /etc/sha/<name>.cred; published as /run/sha/<name>,
-# mode 0400, owned by the account named in /etc/sha/owner. As root the paths are fixed; anyone else (the tests)
-# must name them in SHA_KEY_DIR and SHA_KEY_RUN and gets no chown.
+# Each account that runs sha (`sha` on a release install, a developer's own login on hot staging: both can be on
+# one computer) is registered by setup-key.sh as /etc/sha/owners/<account>. Its keys are sealed with system-scope
+# systemd-creds (host key + TPM) into /etc/sha/<account>/<name>.cred and published as /run/sha/<account>/<name>,
+# mode 0400, owned by the account. As root the paths are fixed; anyone else (the tests) must name them in
+# SHA_KEY_DIR and SHA_KEY_RUN and gets no chown.
 set -euo pipefail
 umask 077
 
@@ -25,25 +27,29 @@ die() { echo "sha-key: $*" >&2; exit 1; }
 if [ "$(id -u)" -eq 0 ]; then
   CONF=/etc/sha
   RUN=/run/sha
-  OWNER="$(cat "$CONF/owner" 2>/dev/null)" || die "$CONF/owner is missing (run deploy/setup-key.sh)"
-  OWNER_ID="$(id -u "$OWNER"):$(id -g "$OWNER")" || die "no account $OWNER"
+  ROOT_MODE=1
 else
   CONF="${SHA_KEY_DIR:?run as root}"
   RUN="${SHA_KEY_RUN:?run as root}"
-  OWNER_ID=""
+  ROOT_MODE=0
 fi
 
 name_ok() { case "$1" in data-key|profiles-key) ;; *) die "unknown key: $1" ;; esac; }
+owner_ok() {
+  case "$1" in ''|*[!a-z0-9_-]*|-*) die "not an account name: $1" ;; esac
+  [ -e "$CONF/owners/$1" ] || die "$1 isn't set up for sha (run deploy/setup-key.sh --owner $1)"
+}
 
-# publish <name> <plaintext file>: replace /run/sha/<name> in one step
+# publish <account> <name> <plaintext file>: replace /run/sha/<account>/<name> in one step
 publish() {
-  install -d -m 0755 "$RUN"
-  if [ -n "$OWNER_ID" ]; then
-    install -T -m 0400 -o "${OWNER_ID%:*}" -g "${OWNER_ID#*:}" "$2" "$RUN/$1.new"
+  if [ "$ROOT_MODE" -eq 1 ]; then
+    install -d -m 0700 -o "$1" -g "$(id -g "$1")" "$RUN/$1"
+    install -T -m 0400 -o "$1" -g "$(id -g "$1")" "$3" "$RUN/$1/$2.new"
   else
-    install -T -m 0400 "$2" "$RUN/$1.new"
+    install -d -m 0700 "$RUN/$1"
+    install -T -m 0400 "$3" "$RUN/$1/$2.new"
   fi
-  mv -f "$RUN/$1.new" "$RUN/$1"
+  mv -f "$RUN/$1/$2.new" "$RUN/$1/$2"
 }
 
 install -d -m 0755 "$RUN"
@@ -52,35 +58,39 @@ trap 'rm -rf "$work"' EXIT
 
 case "${1:-}" in
   seal)
-    name="${2:-}"; name_ok "$name"
+    owner="${2:-}"; name="${3:-}"; owner_ok "$owner"; name_ok "$name"
     cat > "$work/plain"
     [ -s "$work/plain" ] || die "no key on stdin"
     with_key=host
     if systemd-analyze has-tpm2 -q >/dev/null 2>&1; then with_key=host+tpm2; fi
-    install -d -m 0755 "$CONF"
-    new="$CONF/$name.cred.new"
+    install -d -m 0755 "$CONF/$owner"
+    new="$CONF/$owner/$name.cred.new"
     rm -f "$new"
     systemd-creds encrypt --with-key="$with_key" --name="$name" - "$new" < "$work/plain" >/dev/null
     if ! systemd-creds decrypt --name="$name" "$new" "$work/check" >/dev/null 2>&1 || ! cmp -s "$work/plain" "$work/check"; then
       rm -f "$new"
       die "sealing the $name didn't round-trip; nothing was changed"
     fi
-    mv -f "$new" "$CONF/$name.cred"
-    publish "$name" "$work/plain"
+    mv -f "$new" "$CONF/$owner/$name.cred"
+    publish "$owner" "$name" "$work/plain"
     echo "$with_key"
     ;;
   load)
     status=0
-    for name in data-key profiles-key; do
-      [ -e "$CONF/$name.cred" ] || continue
-      if systemd-creds decrypt --name="$name" "$CONF/$name.cred" "$work/plain" >/dev/null; then
-        publish "$name" "$work/plain"
-      else
-        echo "sha-key: can't unseal $name on this computer" >&2
-        status=1
-      fi
+    if [ -n "${2:-}" ]; then owners=("$2"); else owners=(); for f in "$CONF"/owners/*; do [ -e "$f" ] && owners+=("$(basename "$f")"); done; fi
+    for owner in "${owners[@]}"; do
+      owner_ok "$owner"
+      for name in data-key profiles-key; do
+        [ -e "$CONF/$owner/$name.cred" ] || continue
+        if systemd-creds decrypt --name="$name" "$CONF/$owner/$name.cred" "$work/plain" >/dev/null; then
+          publish "$owner" "$name" "$work/plain"
+        else
+          echo "sha-key: can't unseal $owner's $name on this computer" >&2
+          status=1
+        fi
+      done
     done
     exit "$status"
     ;;
-  *) die "usage: sha-key seal <data-key|profiles-key> | load" ;;
+  *) die "usage: sha-key seal <account> <data-key|profiles-key> | load [account] | version" ;;
 esac

@@ -1,9 +1,9 @@
 [Unit]
-Description=sha: unseal the data key for @OWNER@
+Description=sha: unseal the keys for the accounts that run sha
 Documentation=https://axxlabs.ai/sha/
-Before=user@@UID@.service
+@BEFORE@
 After=local-fs.target tpm2.target
-ConditionPathExists=/etc/sha
+ConditionPathExists=/etc/sha/owners
 
 [Service]
 Type=oneshot

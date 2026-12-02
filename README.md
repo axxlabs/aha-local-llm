@@ -116,8 +116,8 @@ the app in their Google account, or six months unused), run `sha mail connect <p
 ## Encryption at rest
 
 The data folder is encrypted at rest (ChaCha20-Poly1305, a key per file) under one data key that
-`systemd-creds`, run by root, seals to this computer's TPM and host key (`/etc/sha/data-key.cred`). At boot,
-`sha-key.service` unseals it into memory (`/run/sha/data-key`), readable only by the account that runs sha, and
+`systemd-creds`, run by root, seals to this computer's TPM and host key (`/etc/sha/<account>/data-key.cred`). At boot,
+`sha-key.service` unseals it into memory (`/run/sha/<account>/data-key`), readable only by the account that runs sha, and
 the agent's container mounts it read-only. `deploy/setup-key.sh` installs that service and the root-owned helper
 it runs (`setup-sha-user.sh` does this for a release install). A copied folder, a backup or a stolen disk
 can't be read without this computer, or without the recovery code `sha init` shows once. It doesn't hide data
