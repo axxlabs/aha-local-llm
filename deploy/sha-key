@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Axxlabs Limited
+#
+# The only thing that touches sha's sealed keys (SPEC §3.8.1). Installed root-owned at
+# /usr/local/libexec/sha-key by deploy/setup-key.sh.
+#
+#   sha-key seal <data-key|profiles-key>   key on stdin: seal it, check it, publish it; prints host+tpm2 or host
+#   sha-key load                           unseal every sealed key and publish it (sha-key.service, at boot)
+#
+# Sealed with system-scope systemd-creds (host key + TPM) into /etc/sha/<name>.cred; published as /run/sha/<name>,
+# mode 0400, owned by the account named in /etc/sha/owner. As root the paths are fixed; anyone else (the tests)
+# must name them in SHA_KEY_DIR and SHA_KEY_RUN and gets no chown.
+set -euo pipefail
+umask 077
+
+die() { echo "sha-key: $*" >&2; exit 1; }
+
+if [ "$(id -u)" -eq 0 ]; then
+  CONF=/etc/sha
+  RUN=/run/sha
+  OWNER="$(cat "$CONF/owner" 2>/dev/null)" || die "$CONF/owner is missing (run deploy/setup-key.sh)"
+  OWNER_ID="$(id -u "$OWNER"):$(id -g "$OWNER")" || die "no account $OWNER"
+else
+  CONF="${SHA_KEY_DIR:?run as root}"
+  RUN="${SHA_KEY_RUN:?run as root}"
+  OWNER_ID=""
+fi
+
+name_ok() { case "$1" in data-key|profiles-key) ;; *) die "unknown key: $1" ;; esac; }
+
+# publish <name> <plaintext file>: replace /run/sha/<name> in one step
+publish() {
+  install -d -m 0755 "$RUN"
+  if [ -n "$OWNER_ID" ]; then
+    install -T -m 0400 -o "${OWNER_ID%:*}" -g "${OWNER_ID#*:}" "$2" "$RUN/$1.new"
+  else
+    install -T -m 0400 "$2" "$RUN/$1.new"
+  fi
+  mv -f "$RUN/$1.new" "$RUN/$1"
+}
+
+install -d -m 0755 "$RUN"
+work="$(mktemp -d "$RUN/.work.XXXXXX")"  # in memory: the plaintext never reaches the disk
+trap 'rm -rf "$work"' EXIT
+
+case "${1:-}" in
+  seal)
+    name="${2:-}"; name_ok "$name"
+    cat > "$work/plain"
+    [ -s "$work/plain" ] || die "no key on stdin"
+    with_key=host
+    if systemd-analyze has-tpm2 -q >/dev/null 2>&1; then with_key=host+tpm2; fi
+    install -d -m 0755 "$CONF"
+    new="$CONF/$name.cred.new"
+    rm -f "$new"
+    systemd-creds encrypt --with-key="$with_key" --name="$name" - "$new" < "$work/plain" >/dev/null
+    if ! systemd-creds decrypt --name="$name" "$new" "$work/check" >/dev/null 2>&1 || ! cmp -s "$work/plain" "$work/check"; then
+      rm -f "$new"
+      die "sealing the $name didn't round-trip; nothing was changed"
+    fi
+    mv -f "$new" "$CONF/$name.cred"
+    publish "$name" "$work/plain"
+    echo "$with_key"
+    ;;
+  load)
+    status=0
+    for name in data-key profiles-key; do
+      [ -e "$CONF/$name.cred" ] || continue
+      if systemd-creds decrypt --name="$name" "$CONF/$name.cred" "$work/plain" >/dev/null; then
+        publish "$name" "$work/plain"
+      else
+        echo "sha-key: can't unseal $name on this computer" >&2
+        status=1
+      fi
+    done
+    exit "$status"
+    ;;
+  *) die "usage: sha-key seal <data-key|profiles-key> | load" ;;
+esac

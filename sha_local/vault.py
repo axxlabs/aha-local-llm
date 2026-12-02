@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Axxlabs Limited
 """Encryption at rest for the data folder (SPEC §3.8.1).
 
-One 256-bit data key per computer, unsealed by systemd from a TPM-bound credential and handed to the agent as a
+One 256-bit data key per computer, unsealed by root from a TPM-bound credential and handed to the agent as a
 read-only file. Each file has its own key, HKDF(data key, its path in the data folder), so files can't be
 swapped. The AEAD is ChaCha20-Poly1305 with a 24-byte random nonce: its first 16 bytes derive a subkey, the last
 8 complete the cipher's nonce, so random nonces never repeat in practice.
@@ -79,7 +79,7 @@ class Vault:
         run before anything reads it."""
         if not key_file.exists():
             raise RestError(
-                f"no data key at {key_file}: the unit unseals it from ~/.config/sha/data-key.cred "
+                f"no data key at {key_file}: sha-key.service unseals it from /etc/sha/data-key.cred at boot "
                 "(run `sha install` to create one)"
             )
         vault = cls(root, key_file.read_bytes())

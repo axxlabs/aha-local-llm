@@ -35,10 +35,15 @@ UNITS = [
 ]
 SERVICES = ["sha-agent", "sha-browser", "sha-llm"]
 BROWSER_IMAGE = "localhost/sha-browser:latest"
-PROFILES_KEY_CRED = HOME_CONFIG.parent / "profiles-key.cred"
+# The keys (SPEC §3.8.1): sealed by root in KEY_DIR, published unsealed for this account in KEY_RUN (memory).
+KEY_DIR = Path(os.environ.get("SHA_KEY_DIR", "/etc/sha"))
+KEY_RUN = Path(os.environ.get("SHA_KEY_RUN", "/run/sha"))
+KEY_HELPER = Path("/usr/local/libexec/sha-key")
+PROFILES_KEY_CRED = KEY_DIR / "profiles-key.cred"
 PROFILES_ENC = HOME_DATA / "browser-profiles.enc"  # each person's browser profile, encrypted (SPEC §3.4)
 AGENT_IMAGE = "localhost/sha-agent:latest"
-DATA_KEY_CRED = HOME_CONFIG.parent / "data-key.cred"
+DATA_KEY_CRED = KEY_DIR / "data-key.cred"
+USER_CREDS = HOME_CONFIG.parent  # where installs before release 4 sealed them, with `systemd-creds --user`
 BROWSER_CONFIG = HOME_CONFIG.parent / "browser.json"  # the browser's Playwright MCP configuration (SPEC §3.7)
 
 
@@ -88,43 +93,52 @@ def fetch_pin(url: str) -> str:
         return r.json()["gateway"]
 
 
-# ---- the data key (SPEC §3.8.1): sealed by systemd-creds, never stored in the clear
+# ---- the data key (SPEC §3.8.1): sealed by root through the key helper, never stored in the clear
 
 
-def has_tpm() -> bool:
-    return subprocess.run(["systemd-analyze", "has-tpm2", "-q"], capture_output=True).returncode == 0
+def seal_data_key(key: bytes, name: str = "data-key") -> str:
+    """Seal a key to this computer (host key + TPM, or host key only without a TPM) and publish it for this
+    account in KEY_RUN; returns which."""
+    if not KEY_HELPER.exists():
+        die(f"The key helper isn't installed: run `sudo {DEPLOY / 'setup-key.sh'}`.")
+    cmd = [str(KEY_HELPER), "seal", name]
+    r = subprocess.run(cmd if os.geteuid() == 0 else ["sudo", "-n", *cmd], input=key, capture_output=True)
+    if r.returncode != 0:
+        die(f"Sealing the {name} failed: {r.stderr.decode(errors='replace').strip()}")
+    return r.stdout.decode().strip().splitlines()[-1]
 
 
-def seal_data_key(key: bytes, target: Path, name: str = "data-key") -> str:
-    """Seal the key to this computer (host key + TPM, or host key only without a TPM); returns which."""
-    if not shutil.which("systemd-creds"):
-        die("systemd-creds is needed to protect the data key (systemd 256 or later).")
-    with_key = "host+tpm2" if has_tpm() else "host"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.unlink(missing_ok=True)
-    subprocess.run(
-        ["systemd-creds", "--user", "encrypt", f"--with-key={with_key}", f"--name={name}", "-", str(tmp)],
-        input=key,
-        check=True,
-        capture_output=True,
-    )
-    tmp.chmod(0o600)
-    if unseal(tmp, name) != key:  # with the name it was sealed under (data-key, profiles-key)
-        tmp.unlink(missing_ok=True)
-        die(f"Sealing the {name} didn't round-trip; nothing was changed.")
-    os.replace(tmp, target)
-    return with_key
+def unseal(name: str) -> bytes | None:
+    """The key the helper published for this account (in memory), if it's there."""
+    try:
+        data = (KEY_RUN / name).read_bytes()
+    except OSError:
+        return None
+    return data or None
 
 
-def unseal(cred: Path, name: str) -> bytes | None:
-    r = subprocess.run(["systemd-creds", "--user", "decrypt", f"--name={name}", str(cred), "-"], capture_output=True)
-    return r.stdout if r.returncode == 0 and r.stdout else None
-
-
-def unseal_data_key(cred: Path) -> bytes | None:
-    key = unseal(cred, "data-key")
+def unseal_data_key() -> bytes | None:
+    key = unseal("data-key")
     return key if key is not None and len(key) == 32 else None
+
+
+def move_user_creds() -> None:
+    """Installs before release 4 sealed the keys to the user (`systemd-creds --user`, systemd 256+): seal them
+    again by root, then delete the old files once the new ones are published."""
+    old = USER_CREDS / "data-key.cred"
+    if not old.exists() or DATA_KEY_CRED.exists():
+        return
+    r = subprocess.run(["systemd-creds", "--user", "decrypt", "--name=data-key", str(old), "-"], capture_output=True)
+    if r.returncode != 0 or len(r.stdout) != 32:
+        die(f"Can't unseal {old} to move it; nothing was changed. `sha restore` with the recovery code seals it anew.")
+    key = r.stdout
+    with_key = seal_data_key(key, "data-key")
+    if unseal_data_key() != key:
+        die(f"The data key was sealed again but isn't published in {KEY_RUN}; {old} is kept.")
+    ensure_profiles(key, force=True)  # the profiles' key comes from the data key
+    for f in ("data-key.cred", "profiles-key.cred"):
+        (USER_CREDS / f).unlink(missing_ok=True)
+    print(f"Moved the data key to {DATA_KEY_CRED} ({with_key}), sealed by root.")
 
 
 def show_recovery_code(key: bytes) -> None:
@@ -137,10 +151,11 @@ def show_recovery_code(key: bytes) -> None:
 
 
 def ensure_data_key() -> None:
+    move_user_creds()  # an older install's key, before deciding there's none
     if DATA_KEY_CRED.exists():
         return
     key = os.urandom(32)
-    with_key = seal_data_key(key, DATA_KEY_CRED)
+    with_key = seal_data_key(key, "data-key")
     print(f"Created the data key, sealed to this computer ({with_key}): {DATA_KEY_CRED}")
     if with_key == "host":
         print("No TPM found: this protects copies and backups of the data folder, but not a stolen disk.")
@@ -161,19 +176,19 @@ def ensure_profiles(data_key: bytes | None = None, force: bool = False) -> None:
     itself (gocryptfs), so the decrypted files never exist on the host."""
     if PROFILES_KEY_CRED.exists() and not force:
         return
-    key = data_key or unseal_data_key(DATA_KEY_CRED)
+    key = data_key or unseal_data_key()
     if key is None:
-        die(f"Can't unseal {DATA_KEY_CRED} on this computer, so the browser profiles' key can't be made.")
-    seal_data_key(profiles_password(key).encode(), PROFILES_KEY_CRED, name="profiles-key")
+        die(f"No data key in {KEY_RUN} (`sudo systemctl start sha-key`), so the browser profiles' key can't be made.")
+    seal_data_key(profiles_password(key).encode(), "profiles-key")
     PROFILES_ENC.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
 def cmd_recovery_key(a) -> None:
     if not a.show:
         die("This prints the key that decrypts all your sha data. Run `sha recovery-key --show` to see it.")
-    key = unseal_data_key(DATA_KEY_CRED) if DATA_KEY_CRED.exists() else None
+    key = unseal_data_key()
     if key is None:
-        die(f"Can't unseal {DATA_KEY_CRED} on this computer.")
+        die(f"No data key in {KEY_RUN}: is sha-key.service running (`sudo systemctl start sha-key`)?")
     from .vault import recovery_code
 
     print(recovery_code(key))
@@ -183,7 +198,7 @@ def cmd_restore(a) -> None:
     """Seal a recovery code (read from stdin, never from the command line) to this computer."""
     from .vault import parse_recovery_code
 
-    if DATA_KEY_CRED.exists() and unseal_data_key(DATA_KEY_CRED) is not None and not a.force:
+    if DATA_KEY_CRED.exists() and unseal_data_key() is not None and not a.force:
         die(
             f"{DATA_KEY_CRED} already holds a working key; replacing it with --force makes the current data unreadable."
         )
@@ -193,7 +208,7 @@ def cmd_restore(a) -> None:
         key = parse_recovery_code(sys.stdin.readline())
     except ValueError as e:
         die(str(e))
-    with_key = seal_data_key(key, DATA_KEY_CRED)
+    with_key = seal_data_key(key, "data-key")
     if PROFILES_KEY_CRED.exists() or PROFILES_ENC.exists():  # the profiles' key comes from the data key: here too
         ensure_profiles(key, force=True)
     print(f"Sealed the recovery key to this computer ({with_key}). Start sha with `sha restart`.")
@@ -263,11 +278,10 @@ def render_units(config: Config) -> dict[str, str]:
         "@DEPLOY@": str(DEPLOY),
         "@GATEWAY_VOLUME@": gateway_volume,
         "@AGENT_IMAGE@": AGENT_IMAGE,
-        "@DATA_KEY_CRED@": str(DATA_KEY_CRED),
+        "@KEY_RUN@": str(KEY_RUN),
         "@BROWSER_CONFIG@": str(BROWSER_CONFIG),
         "@BROWSER_IMAGE@": BROWSER_IMAGE,
         "@PROFILES_ENC@": str(PROFILES_ENC),
-        "@PROFILES_KEY_CRED@": str(PROFILES_KEY_CRED),
         "@TIMEZONE@": config.timezone,
         "@LANG@": config.language.replace("-", "_") + ".UTF-8",
         "@GPU@": "AddDevice=nvidia.com/gpu=all" if config.models_device == "gpu" else "# no GPU: [models] device = cpu",
@@ -347,6 +361,7 @@ def install() -> None:
         ["podman", "build", "-q", "-t", BROWSER_IMAGE, "-f", str(DEPLOY / "browser" / "Containerfile"), str(DEPLOY)],
         check=True,
     )
+    move_user_creds()
     ensure_profiles()  # each person's browser profile, encrypted (SPEC §3.4 "Browser profiles")
     for name, text in render_units(config).items():
         (QUADLET_DIR / name).write_text(text)
@@ -718,9 +733,7 @@ def cmd_update(a) -> None:
 def preflight_checks(models: Path) -> list[tuple[str, bool, str]]:
     """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix."""
     out: list[tuple[str, bool, str]] = []
-    version = subprocess.run(["systemctl", "--version"], capture_output=True, text=True).stdout.split()
-    systemd = int(version[1]) if len(version) > 1 and version[1].isdigit() else 0
-    out.append((f"systemd 256 or later, found {systemd or 'none'}", systemd >= 256, "a newer Linux distribution"))
+    out.append(("systemd-creds", bool(shutil.which("systemd-creds")), "a Linux with systemd 255 or later"))
     rootless = (
         subprocess.run(["podman", "info", "--format", "{{.Host.Security.Rootless}}"], capture_output=True, text=True)
         if shutil.which("podman")
@@ -812,9 +825,7 @@ def cmd_doctor(a) -> None:
         raise SystemExit(1)
     config = Config.load(HOME_CONFIG)
     check("podman", bool(shutil.which("podman")), "sudo dnf install podman  (Debian/Ubuntu: sudo apt install podman)")
-    version = subprocess.run(["systemctl", "--version"], capture_output=True, text=True).stdout.split()
-    systemd = int(version[1]) if len(version) > 1 and version[1].isdigit() else 0
-    check(f"systemd 256 or later (systemd-creds --user), found {systemd}", systemd >= 256, "a newer distribution")
+    check("key helper installed", KEY_HELPER.exists(), f"sudo {DEPLOY / 'setup-key.sh'}")
     check("git and curl", bool(shutil.which("git") and shutil.which("curl")), "sudo dnf install git curl")
     cdi = (
         subprocess.run(["nvidia-ctk", "cdi", "list"], capture_output=True, text=True)
@@ -841,8 +852,9 @@ def cmd_doctor(a) -> None:
     )
     check(
         "data key sealed to this computer",
-        DATA_KEY_CRED.exists() and unseal_data_key(DATA_KEY_CRED) is not None,
-        "sha install creates it; after a TPM reset or a move, `sha restore` with your recovery code",
+        DATA_KEY_CRED.exists() and unseal_data_key() is not None,
+        "sha install creates it; `sudo systemctl status sha-key` says why it isn't unsealed; after a TPM reset or a"
+        " move, `sha restore` with your recovery code",
     )
     if not disk_encrypted(HOME_DATA):
         print(

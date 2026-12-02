@@ -2,6 +2,8 @@
 # Copyright (C) 2026 Axxlabs Limited
 """Configuration (SPEC §3.7)."""
 
+from pathlib import Path
+
 
 def test_every_setting_has_one_default_the_template_the_loader_and_config_agree(tmp_path):
     """Review: defaults were written three times (template, loader, dataclass); now only in SETTINGS."""
@@ -59,26 +61,104 @@ def test_install_when_idle_waits_for_quiet_and_only_one_waits(tmp_path, monkeypa
     assert "already waiting" in capsys.readouterr().out and built == [1]
 
 
-def test_sealing_checks_with_the_name_it_sealed_under(tmp_path, monkeypatch):
-    """Seen: sealing the profiles key failed its own check, which unsealed it as the data key."""
+FAKE_CREDS = """
+import sys
+cmd, *args = sys.argv[1:]
+name = next(a.split("=", 1)[1] for a in args if a.startswith("--name="))
+src, dst = args[-2], args[-1]
+if cmd == "encrypt":
+    data = sys.stdin.buffer.read() if src == "-" else open(src, "rb").read()
+    open(dst, "wb").write(name.encode() + b"\\n" + data)
+    sys.exit(0)
+head, _, data = open(src, "rb").read().partition(b"\\n")
+if head != name.encode():
+    sys.exit(1)
+open(dst, "wb").write(data)
+"""
+
+
+def fake_creds(bin_dir: Path, tpm: bool = False) -> None:
+    """A systemd-creds that "seals" by prefixing the name (so a wrong name fails), and a systemd-analyze."""
+    import sys
+
+    bin_dir.mkdir()
+    (bin_dir / "systemd-creds").write_text(f"#!{sys.executable}\n{FAKE_CREDS}")
+    (bin_dir / "systemd-analyze").write_text(f"#!/bin/sh\nexit {0 if tpm else 1}\n")
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+
+
+def run_helper(tmp_path: Path, *args: str, stdin: bytes = b"", tpm: bool = False):
+    import os
+    import subprocess
+
+    if not (tmp_path / "bin").exists():
+        fake_creds(tmp_path / "bin", tpm)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+        "SHA_KEY_DIR": str(tmp_path / "etc"),
+        "SHA_KEY_RUN": str(tmp_path / "run"),
+    }
+    helper = Path(__file__).parents[1] / "deploy" / "sha-key"
+    return subprocess.run([str(helper), *args], input=stdin, env=env, capture_output=True)
+
+
+def test_the_key_helper_seals_checks_and_publishes(tmp_path):
+    """SPEC §3.8.1: sealed by root in /etc/sha, published only in memory (/run/sha), 0400."""
+    key = bytes(range(32))  # binary, a NUL included
+    r = run_helper(tmp_path, "seal", "data-key", stdin=key, tpm=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.decode().strip() == "host+tpm2"
+    published = tmp_path / "run" / "data-key"
+    assert published.read_bytes() == key and (published.stat().st_mode & 0o777) == 0o400
+    assert (tmp_path / "etc" / "data-key.cred").read_bytes() != key
+    assert not list((tmp_path / "run").glob(".work.*"))  # no plaintext left behind
+    published.unlink()
+    assert run_helper(tmp_path, "load").returncode == 0  # at boot
+    assert published.read_bytes() == key
+
+
+def test_the_key_helper_refuses_other_names_and_a_bad_seal(tmp_path):
+    assert run_helper(tmp_path, "seal", "../../etc/passwd", stdin=b"x").returncode != 0
+    assert run_helper(tmp_path, "seal", "data-key", stdin=b"").returncode != 0
+    # a cred sealed under another name doesn't unseal as this one: load fails, nothing is published
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "data-key.cred").write_bytes(b"profiles-key\nsecret")
+    r = run_helper(tmp_path, "load")
+    assert r.returncode == 1 and b"can't unseal data-key" in r.stderr
+    assert not (tmp_path / "run" / "data-key").exists()
+
+
+def test_older_installs_keys_move_to_root_sealing(tmp_path, monkeypatch):
+    """Keys sealed with `systemd-creds --user` (before release 4) are sealed again by root, then deleted."""
+    from types import SimpleNamespace
+
     from sha_local import cli
 
-    sealed: dict[str, tuple[str, bytes]] = {}
+    key = b"k" * 32
+    user, run = tmp_path / "user", tmp_path / "run"
+    user.mkdir()
+    (user / "data-key.cred").write_bytes(b"old")
+    (user / "profiles-key.cred").write_bytes(b"old")
+    sealed = {}
 
-    def run(cmd, input=None, check=False, capture_output=False):
-        from types import SimpleNamespace
+    def fake(cmd, input=None, capture_output=False, check=False):
+        if "--user" in cmd:
+            return SimpleNamespace(returncode=0, stdout=key, stderr=b"")
+        name = cmd[-1]
+        sealed[name] = input
+        run.mkdir(exist_ok=True)
+        (run / name).write_bytes(input)
+        return SimpleNamespace(returncode=0, stdout=b"host\n", stderr=b"")
 
-        name = next(a.split("=", 1)[1] for a in cmd if a.startswith("--name="))
-        if cmd[2] == "encrypt":
-            (tmp_path / "x.tmp").write_bytes(b"sealed")
-            sealed[cmd[-1]] = (name, input)
-            return SimpleNamespace(returncode=0, stdout=b"")
-        stored_name, data = sealed[cmd[-2]]
-        return SimpleNamespace(returncode=0 if stored_name == name else 1, stdout=data if stored_name == name else b"")
-
-    monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/" + name)
-    monkeypatch.setattr(cli, "has_tpm", lambda: False)
-    monkeypatch.setattr(cli.subprocess, "run", run)
-    password = cli.profiles_password(b"k" * 32).encode()
-    assert cli.seal_data_key(password, tmp_path / "x", name="profiles-key") == "host"
-    assert cli.unseal(tmp_path / "x.tmp", "profiles-key") == password
+    monkeypatch.setattr(cli, "USER_CREDS", user)
+    monkeypatch.setattr(cli, "KEY_RUN", run)
+    monkeypatch.setattr(cli, "DATA_KEY_CRED", tmp_path / "etc" / "data-key.cred")
+    monkeypatch.setattr(cli, "PROFILES_ENC", tmp_path / "profiles.enc")
+    monkeypatch.setattr(cli, "KEY_HELPER", tmp_path / "helper")
+    (tmp_path / "helper").touch()
+    monkeypatch.setattr(cli.subprocess, "run", fake)
+    cli.move_user_creds()
+    assert sealed == {"data-key": key, "profiles-key": cli.profiles_password(key).encode()}
+    assert not list(user.iterdir())

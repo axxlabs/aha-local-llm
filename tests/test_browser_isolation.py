@@ -171,7 +171,8 @@ def test_each_person_has_a_browser_and_profile_of_their_own():
     assert 'id === "probe" ? ["--isolated"]' in supervisor
     assert "/^(?:[a-f0-9]{8,64}|probe)$/" in supervisor  # an id is never a path
     unit = (deploy / "quadlet" / "sha-browser.container").read_text()
-    assert "Volume=@PROFILES_ENC@:/profiles.enc" in unit and "LoadCredentialEncrypted=profiles-key:" in unit
+    assert "Volume=@PROFILES_ENC@:/profiles.enc" in unit
+    assert "Volume=@KEY_RUN@/profiles-key:/run/sha/profiles-key:ro" in unit
     start = (deploy / "browser" / "start.sh").read_text()
     # mounted inside the container: the decrypted profiles never exist on the host
     assert "gocryptfs -q -noprealloc -passfile" in start and "/profiles.enc /profiles" in start

@@ -19,8 +19,8 @@ ReadOnly=true
 Tmpfs=/tmp
 Volume=@DATA@:/data
 Volume=@CONFIG@:/config/config.toml:ro
-# The data key (SPEC §3.8.1): systemd unseals it into this unit's private in-memory credentials folder (%d).
-Volume=%d/data-key:/run/sha/data-key:ro
+# The data key (SPEC §3.8.1): unsealed at boot by sha-key.service into memory, readable only by this account.
+Volume=@KEY_RUN@/data-key:/run/sha/data-key:ro
 @GATEWAY_VOLUME@
 PodmanArgs=--memory=2g --pids-limit=256
 # Which build runs (SPEC §10.2), stamped by `sha install` here, not in the image: the build cache keeps an image
@@ -29,7 +29,6 @@ Environment=SHA_BUILD=@BUILD@
 Environment=SHA_RELEASE=@RELEASE@
 
 [Service]
-LoadCredentialEncrypted=data-key:@DATA_KEY_CRED@
 Restart=on-failure
 RestartSec=5
 

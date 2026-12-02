@@ -34,8 +34,7 @@ can't read your messages: they're end-to-end encrypted) or one you host yourself
 
 ## What you need
 
-- Linux with systemd **256 or later** (for `systemd-creds --user`): Fedora 41+, Debian 13, Ubuntu 24.10+
-  (Ubuntu 24.04 has 255, too old). Tested on Fedora 44.
+- Linux with systemd 255 or later (Fedora, Debian 13, Ubuntu 24.04 and later, DGX OS). Tested on Fedora 44.
 - An NVIDIA GPU with 16 GB of VRAM, the NVIDIA driver and the NVIDIA Container Toolkit (CDI)
 - 32 GB of RAM or more, about 30 GB of disk for the model
 - A TPM 2.0 is used when there is one, to seal the keys to this computer (without one they're sealed to the host
@@ -117,8 +116,10 @@ the app in their Google account, or six months unused), run `sha mail connect <p
 ## Encryption at rest
 
 The data folder is encrypted at rest (ChaCha20-Poly1305, a key per file) under one data key that
-`systemd-creds` seals to this computer's TPM and host key (`~/.config/sha/data-key.cred`); systemd unseals it
-into the agent's private in-memory credentials folder at start. A copied folder, a backup or a stolen disk
+`systemd-creds`, run by root, seals to this computer's TPM and host key (`/etc/sha/data-key.cred`). At boot,
+`sha-key.service` unseals it into memory (`/run/sha/data-key`), readable only by the account that runs sha, and
+the agent's container mounts it read-only. `deploy/setup-key.sh` installs that service and the root-owned helper
+it runs (`setup-sha-user.sh` does this for a release install). A copied folder, a backup or a stolen disk
 can't be read without this computer, or without the recovery code `sha init` shows once. It doesn't hide data
 from whoever controls the running computer: the agent needs plaintext to work. Full-disk encryption (LUKS) is
 still recommended; `sha doctor` warns without it. `sha recovery-key --show` shows the code again;
@@ -139,6 +140,7 @@ uv run ruff check . && uv run ruff format --check .
 
 For an end-to-end run on one machine: start a development gateway from sha-gateway (`scripts/dev.sh`) and the
 app's dev server from sha-app (`npm run dev`), then
+`sudo deploy/setup-key.sh` (once: the key helper, for your own login),
 `sha init --gateway unix:$XDG_RUNTIME_DIR/sha-gateway/gateway.sock --app http://127.0.0.1:5173`, install, and
 `sha pair <name>`: open the printed link in a browser on this machine.
 

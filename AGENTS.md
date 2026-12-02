@@ -83,7 +83,10 @@ Steps:
    command and let them run it.
 2. **Make the `sha` user.** Show the person this command, from the release folder:
    `sudo deploy/setup-sha-user.sh`, with `--share <folder>` if the models are kept in a folder of theirs (sha
-   gets read-only access to it). It prints what it did.
+   gets read-only access to it). It also installs the key helper and `sha-key.service`, which seal the data key
+   by root and unseal it at boot for `sha` alone. It prints what it did. On a computer that already runs release
+   3 or older, have the person run `sudo deploy/setup-key.sh --owner sha` from the new release's folder before
+   `sha update`: that update moves the keys and fails without it.
 3. **Configure.** `sha init --name <household> --timezone <tz> --updates <auto|notify|off> [--language <tag>]
    [--gateway <url> --app <url>]`. `--language` is the browser's language (what sites see); it defaults to
    this computer's own, so ask only if the household uses another. It prints the gateway key's fingerprint:

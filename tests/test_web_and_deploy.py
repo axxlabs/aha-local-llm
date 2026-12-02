@@ -199,9 +199,8 @@ def test_units_render_with_sandboxing(tmp_path, monkeypatch):
     assert "/documents" not in agent
     assert "Volume=/run/user/1000/sha-gateway:/run/user/1000/sha-gateway" in agent
     assert "Internal=true" in units["sha-internal.network"]
-    # The data key: unsealed by systemd into the unit's credentials folder, mounted read-only (SPEC §3.8.1).
-    assert f"LoadCredentialEncrypted=data-key:{cli.DATA_KEY_CRED}" in agent
-    assert "Volume=%d/data-key:/run/sha/data-key:ro" in agent
+    # The data key: published in memory by the root helper at boot, mounted read-only (SPEC §3.8.1).
+    assert f"Volume={cli.KEY_RUN}/data-key:/run/sha/data-key:ro" in agent
     # The key never travels in the environment: the only variables are the build's stamp (SPEC §10.2).
     env = [line for line in agent.splitlines() if line.startswith("Environment=")]
     assert "SHA_DATA_KEY" not in agent and [e.split("=")[1] for e in env] == ["SHA_BUILD", "SHA_RELEASE"]

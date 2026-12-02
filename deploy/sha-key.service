@@ -1,0 +1,14 @@
+[Unit]
+Description=sha: unseal the data key for @OWNER@
+Documentation=https://axxlabs.ai/sha/
+Before=user@@UID@.service
+After=local-fs.target tpm2.target
+ConditionPathExists=/etc/sha
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/sha-key load
+
+[Install]
+WantedBy=multi-user.target

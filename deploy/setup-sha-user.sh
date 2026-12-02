@@ -9,7 +9,8 @@
 #
 # It makes the `sha` user (home /var/lib/sha, no login shell) with subordinate ids for rootless Podman and
 # lingering (it runs at boot, with nobody logged in); copies this release to /var/lib/sha/releases/<n> with
-# `current` pointing at it and prepares it (uv sync); installs /usr/local/bin/sha, which runs the CLI as `sha`;
+# `current` pointing at it and prepares it (uv sync); installs the key helper (setup-key.sh --owner sha) and
+# /usr/local/bin/sha, which runs the CLI as `sha`;
 # and gives `sha` read-only access to each --share folder (model files kept elsewhere), plus traverse-only
 # access to the folders above it that others can't enter. Run it again to share more folders.
 set -euo pipefail
@@ -67,7 +68,10 @@ as_sha sh -c "cd '$DEST' && uv sync --frozen --no-dev -q"
 ln -sfn "$RELEASE" "$HOME_SHA/releases/current"
 chown -h sha:sha "$HOME_SHA/releases/current"
 
-echo "3. /usr/local/bin/sha"
+echo "3. The key helper (SPEC §3.8.1)"
+"$SRC/deploy/setup-key.sh" --owner sha
+
+echo "4. /usr/local/bin/sha"
 cat > /usr/local/bin/sha <<EOF
 #!/bin/sh
 # sha's CLI on a release install (SPEC §3.6): it runs as the sha user. Made by setup-sha-user.sh.
@@ -87,7 +91,7 @@ EOF
 chmod 755 /usr/local/bin/sha
 
 if [ ${#SHARES[@]} -gt 0 ]; then
-  echo "4. Shared folders (read-only for sha)"
+  echo "5. Shared folders (read-only for sha)"
   command -v setfacl >/dev/null || die "setfacl is needed (the acl package)"
   for dir in "${SHARES[@]}"; do
     [ -d "$dir" ] || die "$dir isn't a folder"
