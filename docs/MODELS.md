@@ -5,10 +5,10 @@ sha offers these models in the app's **Settings → Model** (SPEC §3.2):
 | Model | Files | Why |
 |---|---|---|
 | **Qwen3.6 35B** | `Qwen3.6-35B-A3B-UD-Q4_K_XL` (22 GB) + vision `mmproj-F16` (0.9 GB) | The best model for a 16 GB graphics card: fast (3B active), sees images, good tool calling; the experts that don't fit stay in RAM |
-| **Qwen3.6 35B (8 GB)** (2026-12-02) | The same files | The same model for an 8 GB card: a 64k context and an 8-bit KV cache, so the shared layers, cache and vision file fit on the card and the experts stay in RAM (32 GB of RAM). Slower; not measured yet |
+| **Qwen3.6 35B (8 GB)** (2026-12-02) | The same files | The same model for an 8 GB card: a 64k context and an 8-bit KV cache, so the shared layers, cache and vision file fit on the card and the experts stay in RAM (32 GB of RAM). Slower; not measured yet. For now `cpu-moe` keeps every expert in RAM so it can be measured on a 16 GB card; remove it once measured |
 
-Both presets use the same files (`sha models download`); `sha install` gives the model server only the one the
-household's `[models] model` names, so Settings shows one. Then `sha install` and `sha restart`. Settings →
+Both presets use the same files (`sha models download`); `sha install` gives the model server the household's
+`[models] model` and the presets for smaller cards, so a 16 GB household can try the 8 GB one from Settings. Then `sha install` and `sha restart`. Settings →
 Model offers only what the server lists. Models for 12 and 24 GB cards will come later, each the best
 for its card.
 

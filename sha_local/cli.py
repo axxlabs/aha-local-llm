@@ -334,18 +334,19 @@ def render_models_ini(config: Config) -> str:
     def files(block: list[str]) -> tuple[str, ...]:
         return tuple(Path(x.split("=", 1)[1].strip()).name for x in block if re.match(r"(model|mmproj)\s*=", x))
 
-    # Presets that share files are one model for different cards: only one goes to the server, the household's
-    # model when it's one of them, otherwise the first.
-    chosen: dict[tuple[str, ...], str] = {}
+    # Presets that share files are one model for different cards, the biggest card first: the household's and those
+    # for smaller cards go to the server, never one for a bigger card than the household's.
+    order = [name(b) for b in blocks if name(b) != "*"]
+    first = {files(b): order.index(name(b)) for b in reversed(blocks) if name(b) != "*"}
     for b in blocks:
-        if name(b) != "*" and (files(b) not in chosen or name(b) == config.llm_model):
-            chosen[files(b)] = name(b)
+        if name(b) == config.llm_model:
+            first[files(b)] = order.index(name(b))
 
     def here(block: list[str]) -> bool:
         if name(block) == "*":
             return True
         mine = files(block)
-        return chosen[mine] == name(block) and all((config.models_dir / f).exists() for f in mine)
+        return order.index(name(block)) >= first[mine] and all((config.models_dir / f).exists() for f in mine)
 
     return "\n".join("\n".join(b) for b in blocks if here(b)).rstrip("\n") + "\n"
 

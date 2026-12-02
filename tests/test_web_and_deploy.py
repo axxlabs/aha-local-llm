@@ -211,7 +211,7 @@ def test_units_render_with_sandboxing(tmp_path, monkeypatch):
 def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are_here(tmp_path, monkeypatch):
     """SPEC §3.2: MODELS, MODEL_FILES and deploy/models.ini name the same models; the server is given only the
     presets whose files exist, so the app can't offer a model that isn't downloaded, and of presets sharing
-    files only the household's (else the first)."""
+    files the household's and those for smaller cards, never one for a bigger card."""
     import configparser
     import dataclasses
 
@@ -231,7 +231,7 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
     for f in cli.model_files(config):
         f.write_text("x")
     big = cli.render_models_ini(config)
-    assert "[qwen3.6-35b]" in big and "[qwen3.6-35b-8gb]" not in big and "reasoning-budget = 1024" in big
+    assert big.index("[qwen3.6-35b]") < big.index("[qwen3.6-35b-8gb]") and "reasoning-budget = 1024" in big
     config = dataclasses.replace(config, llm_model="qwen3.6-35b-8gb")
     small = cli.render_models_ini(config)
     assert "[qwen3.6-35b-8gb]" in small and "[qwen3.6-35b]" not in small
