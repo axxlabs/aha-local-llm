@@ -361,8 +361,22 @@ async def test_settings_show_the_households_model(tmp_path):
     listing = phone.inbox()[0]
     assert listing["current"] == "qwen3.6-35b"
     assert listing["choices"] == [
-        {"id": "qwen3.6-35b", "name": "Qwen3.6 35B", "note": "The best model for a 16 GB graphics card.", "ready": True}
+        {
+            "id": "qwen3.6-35b",
+            "name": "Qwen3.6 35B",
+            "note": "The best model for a 16 GB graphics card.",
+            "ready": True,
+        },
+        # listed, but the model server doesn't offer it (its files aren't here): the app can't choose it
+        {
+            "id": "qwen3-vl-2b",
+            "name": "Qwen3-VL 2B",
+            "note": "A small model for graphics cards with 8 GB or less.",
+            "ready": False,
+        },
     ]
+    await phone.send({"t": "model_set", "model": "qwen3-vl-2b"})
+    assert phone.inbox() == [{"t": "error", "code": "bad_model"}]
     await phone.send({"t": "model_set", "model": "qwen3.5-9b"})  # removed (2026-12-01)
     assert phone.inbox() == [{"t": "error", "code": "bad_model"}]
     await phone.send({"t": "model_set", "model": "qwen3.6-35b"})

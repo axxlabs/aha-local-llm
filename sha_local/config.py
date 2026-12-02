@@ -34,6 +34,7 @@ language = "{language}"   # the browser's language (Accept-Language); `sha insta
 [models]
 dir = "{models_dir}"
 device = "{device}"   # or "cpu" ("gpu"): the model runs from RAM, slower; `sha install`, then `sha restart`
+model = "{model}"   # the model the household starts on and `sha models download` gets; Settings → Model changes it
 
 {settings}"""
 
@@ -148,6 +149,8 @@ class Config:
         gw, hh, models = raw.get("gateway", {}), raw.get("household", {}), raw.get("models", {})
         agent = raw.get("agent", {})
         chosen = {}
+        if "model" in models:  # else the default (SHA_LLM_MODEL in the environment, or the field's own)
+            chosen["llm_model"] = str(models["model"])
         for setting in SETTINGS:  # every choice from its section, with its one default
             value = raw.get(setting.section, {}).get(setting.key, setting.default)
             if isinstance(setting.default, bool):

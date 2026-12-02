@@ -28,10 +28,11 @@ class Model:
     note: str
 
 
-# In the order the app shows them; the ids are the presets of deploy/models.ini. One for now (SPEC §3.2): models
-# for 8, 12 and 24 GB cards come later.
+# In the order the app shows them; the ids are the presets of deploy/models.ini (SPEC §3.2): models for 12 and
+# 24 GB cards come later.
 MODELS: dict[str, Model] = {
     "qwen3.6-35b": Model("Qwen3.6 35B", "The best model for a 16 GB graphics card."),
+    "qwen3-vl-2b": Model("Qwen3-VL 2B", "A small model for graphics cards with 8 GB or less."),
 }
 
 

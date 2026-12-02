@@ -15,7 +15,7 @@ NoNewPrivileges=true
 ReadOnly=true
 Tmpfs=/tmp
 Volume=@MODELS@:/models:ro
-Volume=@DEPLOY@/models.ini:/config/models.ini:ro
+Volume=@MODELS_INI@:/config/models.ini:ro
 Exec=--host 0.0.0.0 --port 8081 --models-preset /config/models.ini --models-max 1@CPU_ARGS@
 
 [Service]

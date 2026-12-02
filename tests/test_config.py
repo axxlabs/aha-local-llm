@@ -18,6 +18,7 @@ def test_every_setting_has_one_default_the_template_the_loader_and_config_agree(
         language="en-GB",
         models_dir="/m",
         device="gpu",
+        model="qwen3.6-35b",
         settings=settings_toml(),
     )
     path = tmp_path / "config.toml"
@@ -181,3 +182,48 @@ def test_older_installs_keys_move_to_root_sealing(tmp_path, monkeypatch):
     cli.move_user_creds()
     assert sealed == {"data-key": key, "profiles-key": cli.profiles_password(key).encode()}
     assert not list(user.iterdir())
+
+
+def test_the_models_the_household_starts_on_comes_from_the_config(tmp_path, monkeypatch):
+    """SPEC §3.2: `[models] model` (`sha init --model`), else the default: the small model can be the only one."""
+    from sha_local import cli
+    from sha_local.config import DEFAULT_TOML, Config, settings_toml
+
+    monkeypatch.delenv("SHA_LLM_MODEL", raising=False)
+
+    def load(model: str) -> Config:
+        text = DEFAULT_TOML.format(
+            gateway_url="wss://g/v1/tunnel",
+            pin="p",
+            app_url="https://a",
+            name="Home",
+            timezone="Europe/London",
+            language="en-GB",
+            models_dir="/m",
+            device="gpu",
+            model=model,
+            settings=settings_toml(),
+        )
+        (tmp_path / "config.toml").write_text(text)
+        return Config.load(tmp_path / "config.toml")
+
+    assert load("qwen3.6-35b").llm_model == "qwen3.6-35b"
+    small = load("qwen3-vl-2b")
+    assert small.llm_model == "qwen3-vl-2b"
+    assert [f.name for f in cli.model_files(small)] == list(cli.MODEL_FILES["qwen3-vl-2b"])  # install and doctor follow
+
+
+def test_preflight_asks_each_model_for_its_own_memory_and_disk(tmp_path, monkeypatch):
+    from sha_local import cli
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        lambda cmd, **kw: __import__("types").SimpleNamespace(returncode=0, stdout="8192\n", stderr=""),
+    )
+    labels = {
+        m: next(c for c in cli.preflight_checks(tmp_path, m) if "NVIDIA GPU with" in c[0]) for m in cli.MODEL_NEEDS
+    }
+    assert labels["qwen3.6-35b"][1] is False and "16 GB" in labels["qwen3.6-35b"][0]  # an 8 GB card
+    assert labels["qwen3-vl-2b"][1] is True and "6 GB" in labels["qwen3-vl-2b"][0]

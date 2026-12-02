@@ -1,13 +1,16 @@
 # Models
 
-sha runs one model, shown in the app's **Settings → Model** (SPEC §3.2):
+sha offers these models in the app's **Settings → Model** (SPEC §3.2):
 
 | Model | Files | Why |
 |---|---|---|
 | **Qwen3.6 35B** | `Qwen3.6-35B-A3B-UD-Q4_K_XL` (22 GB) + vision `mmproj-F16` (0.9 GB) | The best model for a 16 GB graphics card: fast (3B active), sees images, good tool calling; the experts that don't fit stay in RAM |
+| **Qwen3-VL 2B** (2026-12-02) | `Qwen3VL-2B-Instruct-Q8_0` (1.8 GB) + vision `mmproj-F16` (0.8 GB) | A small model for cards with 8 GB or less (Apache-2.0). Context 32768 and an 8-bit KV cache so it fits. Not measured on real tasks yet; no prompt file of its own |
 
-`sha models download` gets both files. Models for 8, 12 and 24 GB cards will come later, each the best for its
-card; then Settings → Model offers them.
+`sha models download` gets the first model's files; `sha models download qwen3-vl-2b` gets the second's. Then
+`sha install` and `sha restart`: `sha install` gives the model server only the presets whose files are here, and
+Settings → Model offers only what the server lists. Models for 12 and 24 GB cards will come later, each the best
+for its card.
 
 Measured on the reference host (RTX 5080 16 GB, 125 GB RAM, Ryzen 7 5700X3D), llama.cpp with `--fit on` and a
 128k context: ~80 tok/s generation, ~590 tok/s prompt processing. Qwen overthinks unless `reasoning-budget` is
@@ -31,6 +34,7 @@ What was learnt, for choosing the models for other cards:
 
 Add a section to `deploy/models.ini` (llama.cpp's router presets; a smaller card may need a shorter context
 `c`, or an 8-bit KV cache), an entry with the same name in `MODELS` in `sha_local/models.py` (its note says which
-card it's best for), its files in `MODEL_FILES` in `sha_local/cli.py`, and, if it needs one, a prompt file
+card it's best for), its files (model, then vision file) under the same name in `MODEL_FILES` in `sha_local/cli.py`
+(a test checks that the three agree), and, if it needs one, a prompt file
 `sha_local/prompts/models/<name>.md`. Then `sha install && sha restart`. Keep a vision projector (`mmproj`):
 approvals and pages are read from screenshots.

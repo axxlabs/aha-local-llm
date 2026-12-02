@@ -72,13 +72,15 @@ Ask the user, don't guess:
   alternative is hosting both (sha-gateway's README: a small server, a domain and TLS; and sha-app). Let the
   user choose;
 - the household's name and timezone;
+- the graphics card's memory (`nvidia-smi`): 16 GB or more runs the default model; 8 GB or less needs
+  `--model qwen3-vl-2b` on `sha preflight` and `sha init` (small, and not yet measured on real tasks: say so);
 - where the ~23 GB of model files may go, if not in sha's own folder (`/var/lib/sha/sha-models`), and whether
   they're already downloaded somewhere;
 - updates: install new releases by themselves when nobody is using sha (`auto`, suggested), only say one is
   out (`notify`), or `off`.
 
 Steps:
-1. **Check the machine.** `uv run sha preflight` from the release folder. Every line must be `ok`; each `FAIL`
+1. **Check the machine.** `uv run sha preflight` from the release folder (with `--model qwen3-vl-2b` for a small card). Every line must be `ok`; each `FAIL`
    says what to install. Installing packages or generating the GPU's CDI spec needs `sudo`: show the person the
    command and let them run it.
 2. **Make the `sha` user.** Show the person this command, from the release folder:
@@ -95,10 +97,10 @@ Steps:
    `curl -fsS -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?type=TXT&name=_sha-gateway.axxlabs.ai'`). Don't confirm it yourself. A mismatch means stop.
    It also creates the data key and prints a **recovery code** once. Tell the user to write it down or put it
    in their password manager now. Don't copy it anywhere yourself, don't repeat it in chat, and don't run
-   `sha recovery-key --show`. With models kept elsewhere, add `--models <folder>`. If another sha install on
+   `sha recovery-key --show`. With models kept elsewhere, add `--models <folder>`; on a small card, `--model qwen3-vl-2b`. If another sha install on
    this computer already uses the GPU (one model fills the card), add `--device cpu`: slower replies, and it
    can change later (`[models] device` in the config, then `sha install` and `sha restart`).
-4. **Models.** `sha models download` (~23 GB; tell the user it takes a while).
+4. **Models.** `sha models download` (~23 GB; tell the user it takes a while; the small model: ~2.6 GB).
 5. **Install and start.** `sha install`, then `sha start`. `sha doctor` must show every line `ok`;
    `sha status` must show the services `active` and the tunnel `connected`.
 6. **Pair each person's devices.** `sha pair <name>` (e.g. `sha pair Ana`) shows a QR code; the person scans

@@ -14,6 +14,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -47,6 +48,19 @@ PROFILES_ENC = HOME_DATA / "browser-profiles.enc"  # each person's browser profi
 AGENT_IMAGE = "localhost/sha-agent:latest"
 DATA_KEY_CRED = KEY_DIR / "data-key.cred"
 USER_CREDS = HOME_CONFIG.parent  # where installs before release 4 sealed them, with `systemd-creds --user`
+MODELS_INI = HOME_CONFIG.parent / "models.ini"  # deploy/models.ini with the presets whose files are here (SPEC §3.2)
+QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main"
+QWEN3VL = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/main"
+MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision projector (SPEC §3.2)
+    "qwen3.6-35b": {
+        "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
+    },
+    "qwen3-vl-2b": {
+        "Qwen3VL-2B-Instruct-Q8_0.gguf": f"{QWEN3VL}/Qwen3VL-2B-Instruct-Q8_0.gguf",
+        "mmproj-Qwen3VL-2B-Instruct-F16.gguf": f"{QWEN3VL}/mmproj-Qwen3VL-2B-Instruct-F16.gguf",
+    },
+}
 BROWSER_CONFIG = HOME_CONFIG.parent / "browser.json"  # the browser's Playwright MCP configuration (SPEC §3.7)
 
 
@@ -253,6 +267,7 @@ def cmd_init(a) -> None:
             language=language_tag(a.language) if a.language else host_language(),
             models_dir=Path(a.models).expanduser(),
             device=a.device,
+            model=a.model,
             settings=settings_toml(UPDATES[a.updates]),
         )
     )
@@ -283,6 +298,7 @@ def render_units(config: Config) -> dict[str, str]:
         "@AGENT_IMAGE@": AGENT_IMAGE,
         "@KEY_RUN@": str(KEY_RUN),
         "@BROWSER_CONFIG@": str(BROWSER_CONFIG),
+        "@MODELS_INI@": str(MODELS_INI),
         "@BROWSER_IMAGE@": BROWSER_IMAGE,
         "@PROFILES_ENC@": str(PROFILES_ENC),
         "@TIMEZONE@": config.timezone,
@@ -299,6 +315,26 @@ def render_units(config: Config) -> dict[str, str]:
             text = text.replace(k, v)
         out[unit] = text
     return out
+
+
+def render_models_ini(config: Config) -> str:
+    """deploy/models.ini without the presets whose files aren't on this computer (SPEC §3.2): the model server
+    lists what it's given, and the app offers only what the server lists."""
+    blocks: list[list[str]] = [[]]
+    for line in (DEPLOY / "models.ini").read_text().splitlines():
+        if re.match(r"\[.+\]\s*$", line):
+            comments: list[str] = []  # the ";" lines just above a section belong to it
+            while blocks[-1] and blocks[-1][-1].startswith(";"):
+                comments.insert(0, blocks[-1].pop())
+            blocks.append(comments)
+        blocks[-1].append(line)
+
+    def here(block: list[str]) -> bool:
+        header = next((x for x in block if x.startswith("[")), "[*]")
+        files = [x.split("=", 1)[1].strip() for x in block if re.match(r"(model|mmproj)\s*=", x)]
+        return header.strip() == "[*]" or all((config.models_dir / Path(f).name).exists() for f in files)
+
+    return "\n".join("\n".join(b) for b in blocks if here(b)).rstrip("\n") + "\n"
 
 
 def render_browser_config(config: Config) -> str:
@@ -349,9 +385,9 @@ def cmd_install(a) -> None:
 
 def install() -> None:
     config = Config.load(HOME_CONFIG)
-    model = config.models_dir / "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
-    if not model.exists():
-        die(f"Model not found: {model}\nDownload it (22 GB) and its vision file (0.9 GB) with:\n  sha models download")
+    missing = [f for f in model_files(config) if not f.exists()]
+    if missing:
+        die(f"Model not found: {missing[0]}\nDownload the model and its vision file with:\n  sha models download")
     if not shutil.which("podman"):
         die("Podman is needed: sudo dnf install podman")
     print("Building the agent image…")
@@ -369,6 +405,7 @@ def install() -> None:
     for name, text in render_units(config).items():
         (QUADLET_DIR / name).write_text(text)
     BROWSER_CONFIG.write_text(render_browser_config(config))
+    MODELS_INI.write_text(render_models_ini(config))
     install_update_timer()
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     print(f"Installed {len(UNITS)} units in {QUADLET_DIR}. Start with `sha start`.")
@@ -733,7 +770,12 @@ def cmd_update(a) -> None:
         die(f"sha update: {e}")
 
 
-def preflight_checks(models: Path) -> list[tuple[str, bool, str]]:
+# What each model needs of the machine (SPEC §3.9 `sha preflight`): graphics memory and free disk, in GB. The
+# small model's numbers are an estimate (its weights, vision file and a 32k context in 8-bit), not yet measured.
+MODEL_NEEDS = {"qwen3.6-35b": (16, 30), "qwen3-vl-2b": (6, 5)}
+
+
+def preflight_checks(models: Path, model: str = "qwen3.6-35b") -> list[tuple[str, bool, str]]:
     """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix."""
     out: list[tuple[str, bool, str]] = []
     out.append(("systemd-creds", bool(shutil.which("systemd-creds")), "a Linux with systemd 255 or later"))
@@ -757,9 +799,9 @@ def preflight_checks(models: Path) -> list[tuple[str, bool, str]]:
         vram = max((int(x) for x in q.stdout.split() if x.isdigit()), default=0)
     out.append(
         (
-            f"NVIDIA GPU with 16 GB, found {round(vram / 1024)} GB",
-            vram >= 15 * 1024,
-            "an NVIDIA GPU with 16 GB of memory and its driver (nvidia-smi)",
+            f"NVIDIA GPU with {MODEL_NEEDS[model][0]} GB, found {round(vram / 1024)} GB",
+            vram >= (MODEL_NEEDS[model][0] - 1) * 1024,
+            f"an NVIDIA GPU with {MODEL_NEEDS[model][0]} GB of memory and its driver (nvidia-smi)",
         )
     )
     cdi = (
@@ -786,7 +828,10 @@ def preflight_checks(models: Path) -> list[tuple[str, bool, str]]:
     while not where.exists() and where != where.parent:
         where = where.parent
     free = shutil.disk_usage(where).free // 1024**3
-    out.append((f"30 GB free for the models in {where}, found {free} GB", free >= 30, "free some space, or --models"))
+    need = MODEL_NEEDS[model][1]
+    out.append(
+        (f"{need} GB free for the models in {where}, found {free} GB", free >= need, "free some space, or --models")
+    )
     uv = shutil.which("uv") or ""
     out.append(
         (
@@ -807,7 +852,7 @@ def preflight_checks(models: Path) -> list[tuple[str, bool, str]]:
 
 
 def cmd_preflight(a) -> None:
-    checks = preflight_checks(Path(a.models).expanduser())
+    checks = preflight_checks(Path(a.models).expanduser(), a.model)
     for label, ok, fix in checks:
         print(f"{'ok  ' if ok else 'FAIL'} {label}" + (f"\n     {fix}" if not ok else ""))
     tpm = subprocess.run(["systemd-analyze", "has-tpm2", "-q"], capture_output=True).returncode == 0
@@ -843,15 +888,20 @@ def cmd_doctor(a) -> None:
         )
     else:
         print("ok   the model runs on the CPU ([models] device = cpu): slower replies")
-    model = config.models_dir / "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"
+    model, vision = model_files(config)
     check(f"model {model.name}", model.exists(), "sha models download")
-    check("vision file", (config.models_dir / "Qwen3.6-35B-A3B-mmproj-F16.gguf").exists(), "sha models download")
+    check("vision file", vision.exists(), "sha models download")
     check("units installed", all((QUADLET_DIR / u).exists() for u in UNITS), "sha install")
     installed = BROWSER_CONFIG.read_text() if BROWSER_CONFIG.exists() else ""
     check(
         "browser configuration up to date",
         installed == render_browser_config(config),
         "sha install, then sha restart (it has the household's language and timezone, SPEC §3.4)",
+    )
+    check(
+        "model presets up to date",
+        MODELS_INI.exists() and MODELS_INI.read_text() == render_models_ini(config),
+        "sha install, then sha restart (the model server offers the models whose files are here, SPEC §3.2)",
     )
     check(
         "data key sealed to this computer",
@@ -875,22 +925,26 @@ def cmd_doctor(a) -> None:
     raise SystemExit(0 if all(checks) else 1)
 
 
-MODEL_FILES = {  # the model and its vision projector (SPEC §3.2)
-    "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
-    "Qwen3.6-35B-A3B-mmproj-F16.gguf": "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main/mmproj-F16.gguf",
-}
+def model_files(config: Config, model: str | None = None) -> dict[Path, str]:
+    """Where each file of a model (the default one, unless named) is kept on this computer → its address."""
+    model = model or config.llm_model
+    if model not in MODEL_FILES:
+        die(f"No model {model!r} ([models] model in the config). The models: {', '.join(MODEL_FILES)}.")
+    return {config.models_dir / name: url for name, url in MODEL_FILES[model].items()}
 
 
 def cmd_models(a) -> None:
     config = Config.load(HOME_CONFIG)
+    model = a.model or config.llm_model
     config.models_dir.mkdir(parents=True, exist_ok=True)
-    for name, url in MODEL_FILES.items():
-        target = config.models_dir / name
+    for target, url in model_files(config, model).items():
         if target.exists():
-            print(f"have {name}")
+            print(f"have {target.name}")
             continue
-        print(f"downloading {name}…")
+        print(f"downloading {target.name}…")
         subprocess.run(["curl", "-fL", "-C", "-", "-o", str(target), url], check=True)
+    if model != config.llm_model or not MODELS_INI.exists() or MODELS_INI.read_text() != render_models_ini(config):
+        print("Then `sha install` and `sha restart`: the model server offers it after that.")
 
 
 def cmd_run(a) -> None:
@@ -913,6 +967,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument(
         "--device", choices=["gpu", "cpu"], default="gpu", help="where the model runs: the GPU, or RAM (slower)"
     )
+    s.add_argument("--model", choices=list(MODEL_FILES), default="qwen3.6-35b", help="the model to start on")
     s.add_argument("--app", default="https://app.sha.axxlabs.ai", help="where pairing links open the sha app")
     s.add_argument(
         "--updates",
@@ -969,6 +1024,7 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(fn=cmd_memory)
     s = sub.add_parser("preflight", help="check this computer before installing sha")
     s.add_argument("--models", default="~/sha-models", help="where the model files will go")
+    s.add_argument("--model", choices=list(MODEL_FILES), default="qwen3.6-35b", help="the model it will run")
     s.set_defaults(fn=cmd_preflight)
     s = sub.add_parser("update", help="install the newest release (release installs)")
     s.add_argument("--check", action="store_true", help="only say whether a newer release exists")
@@ -1006,8 +1062,9 @@ Then for each person: sha mail connect <person>""",
     s = sub.add_parser("restore", help="seal a recovery code (from stdin) to this computer")
     s.add_argument("--force", action="store_true", help="replace a working key")
     s.set_defaults(fn=cmd_restore)
-    s = sub.add_parser("models", help="download the model files")
+    s = sub.add_parser("models", help="download a model's files (the default model's, unless one is named)")
     s.add_argument("action", choices=["download"])
+    s.add_argument("model", nargs="?", help="e.g. qwen3-vl-2b")
     s.set_defaults(fn=cmd_models)
     sub.add_parser("run", help="run the agent (used inside its container)").set_defaults(fn=cmd_run)
 
