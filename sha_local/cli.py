@@ -50,15 +50,14 @@ DATA_KEY_CRED = KEY_DIR / "data-key.cred"
 USER_CREDS = HOME_CONFIG.parent  # where installs before release 4 sealed them, with `systemd-creds --user`
 MODELS_INI = HOME_CONFIG.parent / "models.ini"  # deploy/models.ini with the presets whose files are here (SPEC §3.2)
 QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main"
-QWEN3VL = "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/main"
 MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision projector (SPEC §3.2)
     "qwen3.6-35b": {
         "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
         "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
     },
-    "qwen3-vl-2b": {
-        "Qwen3VL-2B-Instruct-Q8_0.gguf": f"{QWEN3VL}/Qwen3VL-2B-Instruct-Q8_0.gguf",
-        "mmproj-Qwen3VL-2B-Instruct-F16.gguf": f"{QWEN3VL}/mmproj-Qwen3VL-2B-Instruct-F16.gguf",
+    "qwen3.6-35b-8gb": {  # the same files, in a preset for an 8 GB card
+        "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
     },
 }
 BROWSER_CONFIG = HOME_CONFIG.parent / "browser.json"  # the browser's Playwright MCP configuration (SPEC §3.7)
@@ -329,10 +328,24 @@ def render_models_ini(config: Config) -> str:
             blocks.append(comments)
         blocks[-1].append(line)
 
+    def name(block: list[str]) -> str:
+        return next((x for x in block if x.startswith("[")), "[*]").strip()[1:-1]
+
+    def files(block: list[str]) -> tuple[str, ...]:
+        return tuple(Path(x.split("=", 1)[1].strip()).name for x in block if re.match(r"(model|mmproj)\s*=", x))
+
+    # Presets that share files are one model for different cards: only one goes to the server, the household's
+    # model when it's one of them, otherwise the first.
+    chosen: dict[tuple[str, ...], str] = {}
+    for b in blocks:
+        if name(b) != "*" and (files(b) not in chosen or name(b) == config.llm_model):
+            chosen[files(b)] = name(b)
+
     def here(block: list[str]) -> bool:
-        header = next((x for x in block if x.startswith("[")), "[*]")
-        files = [x.split("=", 1)[1].strip() for x in block if re.match(r"(model|mmproj)\s*=", x)]
-        return header.strip() == "[*]" or all((config.models_dir / Path(f).name).exists() for f in files)
+        if name(block) == "*":
+            return True
+        mine = files(block)
+        return chosen[mine] == name(block) and all((config.models_dir / f).exists() for f in mine)
 
     return "\n".join("\n".join(b) for b in blocks if here(b)).rstrip("\n") + "\n"
 
@@ -771,8 +784,8 @@ def cmd_update(a) -> None:
 
 
 # What each model needs of the machine (SPEC §3.9 `sha preflight`): graphics memory and free disk, in GB. The
-# small model's numbers are an estimate (its weights, vision file and a 32k context in 8-bit), not yet measured.
-MODEL_NEEDS = {"qwen3.6-35b": (16, 30), "qwen3-vl-2b": (6, 5)}
+# 8 GB preset's are an estimate, not yet measured.
+MODEL_NEEDS = {"qwen3.6-35b": (16, 30), "qwen3.6-35b-8gb": (8, 30)}
 
 
 def preflight_checks(models: Path, model: str = "qwen3.6-35b") -> list[tuple[str, bool, str]]:
@@ -1064,7 +1077,7 @@ Then for each person: sha mail connect <person>""",
     s.set_defaults(fn=cmd_restore)
     s = sub.add_parser("models", help="download a model's files (the default model's, unless one is named)")
     s.add_argument("action", choices=["download"])
-    s.add_argument("model", nargs="?", help="e.g. qwen3-vl-2b")
+    s.add_argument("model", nargs="?", help="e.g. qwen3.6-35b-8gb")
     s.set_defaults(fn=cmd_models)
     sub.add_parser("run", help="run the agent (used inside its container)").set_defaults(fn=cmd_run)
 

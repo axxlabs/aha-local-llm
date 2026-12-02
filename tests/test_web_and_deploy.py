@@ -210,8 +210,10 @@ def test_units_render_with_sandboxing(tmp_path, monkeypatch):
 
 def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are_here(tmp_path, monkeypatch):
     """SPEC §3.2: MODELS, MODEL_FILES and deploy/models.ini name the same models; the server is given only the
-    presets whose files exist, so the app can't offer a model that isn't downloaded."""
+    presets whose files exist, so the app can't offer a model that isn't downloaded, and of presets sharing
+    files only the household's (else the first)."""
     import configparser
+    import dataclasses
 
     from sha_local import cli
     from sha_local.config import Config
@@ -225,17 +227,15 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path)
     only_default = cli.render_models_ini(config)
     assert "[*]" not in only_default or "fit = on" in only_default  # the shared settings stay
-    assert "[qwen3.6-35b]" not in only_default and "[qwen3-vl-2b]" not in only_default  # no files at all yet
-    for f in cli.model_files(config, "qwen3-vl-2b"):
-        f.write_text("x")
-    small = cli.render_models_ini(config)
-    assert "[qwen3-vl-2b]" in small and "[qwen3.6-35b]" not in small
-    assert "c = 32768" in small and "; A small model for cards" in small  # its comment travels with it
+    assert "[qwen3.6-35b]" not in only_default and "[qwen3.6-35b-8gb]" not in only_default  # no files yet
     for f in cli.model_files(config):
         f.write_text("x")
-    both = cli.render_models_ini(config)
-    assert both.index("[qwen3.6-35b]") < both.index("[qwen3-vl-2b]") and "reasoning-budget = 1024" in both
-    assert both.count("[qwen3-vl-2b]") == 1
+    big = cli.render_models_ini(config)
+    assert "[qwen3.6-35b]" in big and "[qwen3.6-35b-8gb]" not in big and "reasoning-budget = 1024" in big
+    config = dataclasses.replace(config, llm_model="qwen3.6-35b-8gb")
+    small = cli.render_models_ini(config)
+    assert "[qwen3.6-35b-8gb]" in small and "[qwen3.6-35b]" not in small
+    assert "c = 65536" in small and "; The same model for an 8 GB card" in small  # its comment travels with it
 
 
 def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, capsys):
@@ -249,14 +249,14 @@ def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, caps
     monkeypatch.setattr(cli, "MODELS_INI", tmp_path / "models.ini")
     got: list[str] = []
     monkeypatch.setattr(
-        cli.subprocess, "run", lambda cmd, check: (got.append(cmd[-1].rsplit("/", 1)[-1]), Path(cmd[4]).touch())
+        cli.subprocess, "run", lambda cmd, check: (got.append(cmd[-1].rsplit("/", 1)[-1]), Path(cmd[5]).touch())
     )
-    cli.cmd_models(SimpleNamespace(action="download", model="qwen3-vl-2b"))
-    assert got == ["Qwen3VL-2B-Instruct-Q8_0.gguf", "mmproj-Qwen3VL-2B-Instruct-F16.gguf"]
+    cli.cmd_models(SimpleNamespace(action="download", model="qwen3.6-35b-8gb"))
+    assert got == ["Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf", "mmproj-F16.gguf"]
     assert "sha install" in capsys.readouterr().out  # the server offers it after that
     got.clear()
-    cli.cmd_models(SimpleNamespace(action="download", model=None))  # the default model's
-    assert got == ["Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf", "mmproj-F16.gguf"]
+    cli.cmd_models(SimpleNamespace(action="download", model=None))  # the default model's: the same files
+    assert got == [] and capsys.readouterr().out.count("have ") == 2
     with pytest.raises(SystemExit):
         cli.cmd_models(SimpleNamespace(action="download", model="nope"))
 

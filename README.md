@@ -57,7 +57,7 @@ The packages:
 ```sh
 uv tool install .                     # or: uv run sha …  from this folder
 sha init --gateway wss://<gateway>/v1/tunnel   # pins the gateway's key; check the fingerprint
-sha models download                   # Qwen3.6-35B-A3B + vision file, ~23 GB (another: sha models download qwen3-vl-2b)
+sha models download                   # Qwen3.6-35B-A3B + vision file, ~23 GB
 sha install                           # builds the agent image, installs the systemd units
 sha start
 sha pair Ana                          # shows a QR code: scan it with Ana's phone to pair it

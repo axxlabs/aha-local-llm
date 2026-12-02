@@ -5,11 +5,11 @@ sha offers these models in the app's **Settings → Model** (SPEC §3.2):
 | Model | Files | Why |
 |---|---|---|
 | **Qwen3.6 35B** | `Qwen3.6-35B-A3B-UD-Q4_K_XL` (22 GB) + vision `mmproj-F16` (0.9 GB) | The best model for a 16 GB graphics card: fast (3B active), sees images, good tool calling; the experts that don't fit stay in RAM |
-| **Qwen3-VL 2B** (2026-12-02) | `Qwen3VL-2B-Instruct-Q8_0` (1.8 GB) + vision `mmproj-F16` (0.8 GB) | A small model for cards with 8 GB or less (Apache-2.0). Context 32768 and an 8-bit KV cache so it fits. Not measured on real tasks yet; no prompt file of its own |
+| **Qwen3.6 35B (8 GB)** (2026-12-02) | The same files | The same model for an 8 GB card: a 64k context and an 8-bit KV cache, so the shared layers, cache and vision file fit on the card and the experts stay in RAM (32 GB of RAM). Slower; not measured yet |
 
-`sha models download` gets the first model's files; `sha models download qwen3-vl-2b` gets the second's. Then
-`sha install` and `sha restart`: `sha install` gives the model server only the presets whose files are here, and
-Settings → Model offers only what the server lists. Models for 12 and 24 GB cards will come later, each the best
+Both presets use the same files (`sha models download`); `sha install` gives the model server only the one the
+household's `[models] model` names, so Settings shows one. Then `sha install` and `sha restart`. Settings →
+Model offers only what the server lists. Models for 12 and 24 GB cards will come later, each the best
 for its card.
 
 Measured on the reference host (RTX 5080 16 GB, 125 GB RAM, Ryzen 7 5700X3D), llama.cpp with `--fit on` and a
@@ -22,6 +22,7 @@ What was learnt, for choosing the models for other cards:
 
 | Model | Size | What we saw |
 |---|---|---|
+| Qwen3-VL 2B (`Q8_0`, 2026-12-02) | 1.8 GB + 0.8 GB vision | Not good enough as the main model on real tasks; nor were the other small Qwens alone. Removed the same day |
 | Qwen3.5 9B (`UD-Q6_K_XL`) | 8.8 GB + 0.9 GB vision | Fits on a 16 GB card: ~6,000 tok/s prompt, ~83 tok/s generation; less careful on long tasks. A candidate for 12 GB cards |
 | Qwen3.6 35B at 3 bits (`UD-IQ3_XXS`) | 13.2 GB | Nearly all on the card, so faster, but less careful: it needed its own prompt (never write an address itself; every reply calls tools or answers; check a send before saying it's done) |
 | Gemma 4 26B-A4B (`it-qat-UD-Q4_K_XL`) | 14.2 GB + 1.2 GB vision | Answers were poor (2026-11-29); Apache-2.0, 4B active |

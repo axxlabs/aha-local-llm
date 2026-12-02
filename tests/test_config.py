@@ -208,9 +208,9 @@ def test_the_models_the_household_starts_on_comes_from_the_config(tmp_path, monk
         return Config.load(tmp_path / "config.toml")
 
     assert load("qwen3.6-35b").llm_model == "qwen3.6-35b"
-    small = load("qwen3-vl-2b")
-    assert small.llm_model == "qwen3-vl-2b"
-    assert [f.name for f in cli.model_files(small)] == list(cli.MODEL_FILES["qwen3-vl-2b"])  # install and doctor follow
+    small = load("qwen3.6-35b-8gb")
+    assert small.llm_model == "qwen3.6-35b-8gb"
+    assert [f.name for f in cli.model_files(small)] == list(cli.MODEL_FILES["qwen3.6-35b-8gb"])  # install, doctor
 
 
 def test_preflight_asks_each_model_for_its_own_memory_and_disk(tmp_path, monkeypatch):
@@ -226,4 +226,4 @@ def test_preflight_asks_each_model_for_its_own_memory_and_disk(tmp_path, monkeyp
         m: next(c for c in cli.preflight_checks(tmp_path, m) if "NVIDIA GPU with" in c[0]) for m in cli.MODEL_NEEDS
     }
     assert labels["qwen3.6-35b"][1] is False and "16 GB" in labels["qwen3.6-35b"][0]  # an 8 GB card
-    assert labels["qwen3-vl-2b"][1] is True and "6 GB" in labels["qwen3-vl-2b"][0]
+    assert labels["qwen3.6-35b-8gb"][1] is True and "8 GB" in labels["qwen3.6-35b-8gb"][0]
