@@ -99,6 +99,26 @@ def active_topics(account: Account) -> str:
 
 
 CUT = "[{count} earlier messages of this topic aren't shown here; topic_read {topic} reads them]\n\n"
+NOTES = "[sha's notes on this topic, covering what's cut above:\n{text}]\n\n"
+
+
+def topic_notes(conv: dict, topic: int) -> str:
+    """The topic's memory entry when part of it is cut (SPEC §4.1): the gist of what's out of view."""
+    if not cut_count(conv.get("turns", []), topic):
+        return ""
+    entry = next((e for e in conv.get("topics", []) if e.get("n") == topic), None)
+    text = str((entry or {}).get("text", "")).strip()
+    return NOTES.format(text=text) if text else ""
+
+
+def with_notes(task: list[dict], notes: str) -> list[dict]:
+    """The notes at the head of the newest message, after everything cached (SPEC §4.1): only they are read anew."""
+    if not notes or not task:
+        return task
+    first = task[0]
+    if first.get("role") == "user" and isinstance(first.get("content"), str):
+        return [{**first, "content": notes + first["content"]}, *task[1:]]
+    return [{"role": "user", "content": notes.rstrip()}, *task]
 
 
 def _fit(turns: list[dict], topic: int) -> tuple[list[dict], list[dict], int]:
@@ -142,14 +162,16 @@ def build(
 ) -> list[dict]:
     """`topic`: the topic the run works in: only its turns are shown (SPEC §4.1). `fresh`: none (a wakeup starts
     fresh, from its schedule alone; 2026-12-01, the person's call)."""
-    turns = [] if fresh else topic_turns(account.load_context()["turns"], topic)
+    conv = {} if fresh else account.load_context()
+    turns = topic_turns(conv.get("turns", []), topic) if conv else []
     head = [
         {"role": "system", "content": system_prompt(model)},
         {"role": "user", "content": context_block(account, timezone, household, now)},
         {"role": "assistant", "content": "Understood."},
     ]
     shown = [m for i, t in enumerate(turns) for m in shown_turn(t, i)]
-    return head + shown + shorten_task(task, context_tokens * TASK_SHARE)
+    notes = topic_notes(conv, topic) if conv else ""
+    return head + shown + with_notes(shorten_task(task, context_tokens * TASK_SHARE), notes)
 
 
 MAX_RECORD = 40  # lines of a request's record kept: the latest

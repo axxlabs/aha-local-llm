@@ -295,3 +295,34 @@ async def test_the_person_is_told_once_when_more_of_a_topic_leaves_the_models_vi
     acct.save_context({"turns": turns(40), "topics": []})
     await agent.announce_cut(acct, n)
     assert notes() == [messages.CUT_NOTE] * 2 and topics.get(acct, n)["cut"] > first
+
+
+def test_a_cut_topic_shows_its_notes_last_so_the_cached_part_stays_the_same(accounts):
+    """SPEC §4.1: the topic's memory entry, only when something is cut, at the head of the newest message; what
+    comes before it is the same with or without notes (the prompt cache holds)."""
+    from .conftest import person
+
+    acct = person(accounts)
+    long = "x" * 8000
+    turns = []
+    for i in range(30):
+        turns += [
+            {"role": "user", "content": f"ask {i} {long}", "topic": 7},
+            {"role": "assistant", "content": f"answer {i}", "topic": 7},
+        ]
+    acct.save_context({"turns": turns, "topics": []})
+    task = [{"role": "user", "content": "and the hotel?"}]
+    now = dt.datetime(2026, 12, 3, 9)
+    without = context.build(acct, task, "Europe/London", "Home", 131072, now=now, topic=7)
+    context.save_topic(acct, 7, "Lisbon trip", "Lisbon 12-15 May, fictional; budget 300 a night; hotel near Alfama")
+    shown = context.build(acct, task, "Europe/London", "Home", 131072, now=now, topic=7)
+    assert shown[:-1] == without[:-1]  # everything cached stays byte-identical
+    assert shown[-1]["content"].startswith("[sha's notes on this topic") and "Alfama" in shown[-1]["content"]
+    assert shown[-1]["content"].endswith("and the hotel?") and task[0]["content"] == "and the hotel?"
+    image = [{"role": "user", "content": [{"type": "text", "text": "this one?"}]}]
+    with_image = context.build(acct, image, "Europe/London", "Home", 131072, now=now, topic=7)
+    assert with_image[-2]["content"].startswith("[sha's notes") and with_image[-1] == image[0]
+
+    acct.save_context({"turns": turns[:4], "topics": acct.load_context()["topics"]})  # short: nothing cut
+    short = context.build(acct, task, "Europe/London", "Home", 131072, now=now, topic=7)
+    assert short[-1]["content"] == "and the hotel?"
