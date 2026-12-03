@@ -157,17 +157,23 @@ client encrypted on this computer. Then have the user delete the downloaded file
 commit it.
 
 **C. Connect each person.** Each person does this themselves, at this computer if possible:
-- Have the user run it in their own terminal: `sha mail connect <person> [--email them@gmail.com]`. In
-  Claude Code that's `! uv run sha mail connect <person>`. It prints a Google sign-in link and waits.
+- Ask them what sha may use: **Gmail** (read, draft and send, archive and label), **Calendar** (see and
+  change events), **Drive** (files, Docs and Sheets). Any of the three, or all; sha copes with what it's
+  given and says so when asked for something it wasn't.
+- Have the user run it in their own terminal: `sha mail connect <person> --services gmail,calendar,drive`
+  (only what they chose) `[--email them@gmail.com]`. In Claude Code that's `! uv run sha mail connect
+  <person> --services …`. It prints a Google sign-in link and waits.
 - They open the link, pick their Google account and sign in.
 - Google warns "Google hasn't verified this app". That's expected: it's the household's own app. Advanced →
   Go to sha (unsafe).
-- They tick **every** permission box and press Continue.
+- They tick the boxes for what they chose (they may untick any) and press Continue. sha keeps what Google
+  actually granted, and prints what it may do and what wasn't given.
 - In a browser on this computer, the page then says "Done" and the command finishes.
 - Signing in on another device (a phone) is fine too: the last page won't load. They copy that page's
   address (it starts with `http://127.0.0.1`) and paste it into **the terminal** running the command. Never
   into the chat with you.
-- `sha mail status` shows each person's connected address.
+- `sha mail status` shows each person's connected address and what it was given. To add a service later,
+  connect again with it in `--services` (the address's permissions are replaced by the new ones).
 
 **D. Check it works.** The person asks sha in the app, for example "what's my latest email about?".
 Don't test it by reading their mail yourself.
@@ -175,7 +181,9 @@ Don't test it by reading their mail yourself.
 **When something goes wrong**
 - "Access blocked" or `access_denied` at sign-in: the app is still in Testing (publish it), or a Workspace
   admin blocks it.
-- "Some permissions weren't granted": they didn't tick every box. Run connect again.
+- "No permission was given": every box was left unticked. Run connect again and tick at least one.
+- sha says it wasn't allowed to do something (send, change the calendar, use Drive): that permission wasn't
+  given. Connect again with it in `--services` if the person wants it.
 - "didn't return a long-lived token": remove "sha" at https://myaccount.google.com/permissions and
   connect again.
 - `redirect_uri_mismatch`, or setup says the file "isn't a Desktop app client": the client was made as

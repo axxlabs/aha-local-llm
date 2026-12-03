@@ -58,8 +58,8 @@ def test_a_mail_file_with_one_connection_on_its_own_becomes_the_list(tmp_path):
     one = {"provider": "gmail", "email": "ana@example.com", "refresh_token": "rt"}
     v.write_json(acct.dir / "mail.json", one)
     (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": BASELINE}))
-    assert upgrade(v) == ["mail_connections"]
-    assert v.read_json(acct.dir / "mail.json") == {"connections": [one]}
+    assert upgrade(v) == ["mail_connections", "connection_scopes"]  # then m0020 records its permissions
+    assert v.read_json(acct.dir / "mail.json")["connections"][0]["email"] == "ana@example.com"
     assert version(tmp_path) == LATEST and upgrade(v) == []
 
 
@@ -174,4 +174,22 @@ def test_the_welcome_message_is_removed_and_the_history_starts_after_it(tmp_path
     assert upgrade(v) == ["no_welcome_item"]
     assert [e["item"]["text"] for e in acct.read_transcript()] == ["hi"]
     assert acct.history_start() == 2  # devices drop what's before it, the cached welcome included
+    assert upgrade(v) == []
+
+
+def test_connections_from_before_the_choice_keep_every_permission_they_had(tmp_path):
+    """m0020 (SPEC §3.4 "Connections"): connecting used to need every box ticked, so an old connection has all six;
+    one that already says what it has is left alone."""
+    from sha_local.accounts import Accounts
+    from sha_local.tools import google
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    old = {"provider": "gmail", "email": "ana@example.com", "refresh_token": "rt"}
+    chosen = {"provider": "gmail", "email": "ana.work@example.com", "refresh_token": "rt2", "scopes": [google.DRIVE]}
+    v.write_json(acct.dir / "mail.json", {"connections": [old, chosen]})
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 19}))
+    assert upgrade(v) == ["connection_scopes"]
+    conns = google.connections(acct)
+    assert conns[0]["scopes"] == list(google.SCOPES) and conns[1]["scopes"] == [google.DRIVE]
     assert upgrade(v) == []

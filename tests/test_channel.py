@@ -512,19 +512,40 @@ async def test_settings_show_and_disconnect_the_persons_email(tmp_path, monkeypa
     phone.inbox()
     acct = rig.accounts.find("Ana")
     await phone.send({"t": "connections_request"})
-    assert phone.inbox() == [{"t": "connections", "email": "", "emails": []}]
+    assert phone.inbox() == [{"t": "connections", "email": "", "emails": [], "accounts": []}]
     acct.vault.write_json(acct.dir / "mail.json", {"connections": []})
-    gapi.add_connection(acct, "gmail", "ana@example.com", "rt")
-    gapi.add_connection(acct, "gmail", "ana.work@example.com", "rt2")
+    gapi.add_connection(acct, "gmail", "ana@example.com", "rt", list(gapi.SCOPES))
+    gapi.add_connection(acct, "gmail", "ana.work@example.com", "rt2", list(gapi.SCOPES))
     await phone.send({"t": "connections_request"})
     both = ["ana@example.com", "ana.work@example.com"]
-    assert phone.inbox() == [{"t": "connections", "email": "ana@example.com", "emails": both}]
+    assert phone.inbox() == [
+        {
+            "t": "connections",
+            "email": "ana@example.com",
+            "emails": both,
+            "accounts": [{"email": e, "services": ["gmail", "calendar", "drive"]} for e in both],  # what each was given
+        }
+    ]
     assert b"rt2" not in (acct.dir / "mail.json").read_bytes()
     await phone.send({"t": "email_disconnect", "email": "ana.work@example.com"})
-    assert phone.inbox() == [{"t": "connections", "email": "ana@example.com", "emails": ["ana@example.com"]}]
+    assert phone.inbox() == [
+        {
+            "t": "connections",
+            "email": "ana@example.com",
+            "emails": ["ana@example.com"],
+            "accounts": [{"email": "ana@example.com", "services": ["gmail", "calendar", "drive"]}],
+        }
+    ]
     assert revoked == ["ana.work@example.com"]
     await phone.send({"t": "email_disconnect"})  # no address: nothing goes, never every account
-    assert phone.inbox() == [{"t": "connections", "email": "ana@example.com", "emails": ["ana@example.com"]}]
+    assert phone.inbox() == [
+        {
+            "t": "connections",
+            "email": "ana@example.com",
+            "emails": ["ana@example.com"],
+            "accounts": [{"email": "ana@example.com", "services": ["gmail", "calendar", "drive"]}],
+        }
+    ]
     assert revoked == ["ana.work@example.com"]
 
 

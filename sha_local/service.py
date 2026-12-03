@@ -202,11 +202,14 @@ class Service:
             client = self.vault.read_json(google.client_file(self.vault))
             if not client:
                 return {"ok": False, "error": "no Google OAuth client yet: run `sha mail setup --client <file>`"}
-            return {"ok": True, **client, "scopes": list(google.SCOPES)}
+            return {"ok": True, **client}
         if cmd == "mail_status":
             out = []
             for a in self.accounts.all():
-                out.append({"name": a.label, "email": google.address(a), "emails": google.addresses(a)})
+                conns = [{"email": c["email"], "services": google.services(c)} for c in google.connections(a)]
+                out.append(
+                    {"name": a.label, "email": google.address(a), "emails": google.addresses(a), "connections": conns}
+                )
             return {"ok": True, "accounts": out}
         acct = self.accounts.find(str(req.get("account", "")))
         needs_account = ("devices", "revoke", "memory_list", "memory_import", "export", "rename", "delete")
@@ -249,9 +252,10 @@ class Service:
             return {"ok": True, "file": target.name}
         if cmd == "mail_connect":
             email, token = str(req.get("email", "")), str(req.get("refresh_token", ""))
-            if "@" not in email or not token:
-                return {"ok": False, "error": "missing the address or the token"}
-            google.add_connection(acct, "gmail", email, token)  # another account, or new permissions for this one
+            scopes = [s for s in req.get("scopes") or [] if s in google.SCOPES]
+            if "@" not in email or not token or not scopes:
+                return {"ok": False, "error": "missing the address, the token or the permissions given"}
+            google.add_connection(acct, "gmail", email, token, scopes)  # another account, or new permissions
             return {"ok": True, "emails": google.addresses(acct)}
         if cmd == "mail_disconnect":
             email = str(req.get("email", "") or "")

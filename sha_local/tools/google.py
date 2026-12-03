@@ -23,15 +23,52 @@ log = logging.getLogger("sha.google")
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
-SCOPES = (
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.compose",
-    "https://www.googleapis.com/auth/gmail.modify",  # archive, labels, read or not, trash (tools/mail.py)
-    "https://www.googleapis.com/auth/calendar.events",  # tools/calendar.py
-    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",  # which calendars, by name
-    "https://www.googleapis.com/auth/drive",  # files, Docs and Sheets (tools/drive.py)
-)
+_G = "https://www.googleapis.com/auth/"
+READ, COMPOSE, MODIFY = _G + "gmail.readonly", _G + "gmail.compose", _G + "gmail.modify"
+EVENTS, CALENDARS = _G + "calendar.events", _G + "calendar.calendarlist.readonly"
+DRIVE = _G + "drive"
+# What the person chooses to give, by service (SPEC §3.4 "Connections", 2026-12-03: "the user will choose what
+# permissions give, and the system can cope with that"). Each tool needs one scope, and uses only the connections
+# Google granted it to; a person can untick any box on Google's page too.
+SERVICES = {
+    "gmail": (READ, COMPOSE, MODIFY),  # read; draft and send; archive, labels, read or not, trash (tools/mail.py)
+    "calendar": (EVENTS, CALENDARS),  # events (tools/calendar.py); which calendars, by name (without it: the main one)
+    "drive": (DRIVE,),  # files, Docs and Sheets (tools/drive.py)
+}
+SCOPES = tuple(s for scopes in SERVICES.values() for s in scopes)
+IDENTITY = ("openid", "email")  # the address, whatever else is given: not Gmail's profile, which needs Gmail
+# What each scope lets sha do, for the person (a tool that can't run says which one is missing).
+SCOPE_WORDS = {
+    READ: "read their Gmail",
+    COMPOSE: "draft and send email",
+    MODIFY: "archive, label or trash email",
+    EVENTS: "see and change their calendar",
+    CALENDARS: "list their calendars by name",
+    DRIVE: "use their Google Drive",
+}
+SERVICE_OF = {s: name for name, scopes in SERVICES.items() for s in scopes}
+
+
+def scopes_for(services: list[str]) -> list[str]:
+    """The scopes to ask Google for: the identity, then the chosen services'."""
+    return [*IDENTITY, *(s for name in services for s in SERVICES[name])]
+
+
 TRANSPORT: httpx.AsyncBaseTransport | None = None  # tests put a fake Google here
+
+NOT_GRANTED = (
+    "This person connected Google without letting sha {what}, so this can't be done. Say so in plain words: to "
+    "allow it, whoever set up sha connects again on the computer with `sha mail connect <their name> --services "
+    "{service}` (add the others they want too) and ticks that box on Google's page. Don't suggest any other way."
+)
+
+
+def unavailable(account, scope: str) -> str:
+    """Why a tool needing `scope` can't run: nothing connected, or connected without that permission."""
+    if not connections(account):
+        return NOT_CONNECTED
+    return NOT_GRANTED.format(what=SCOPE_WORDS.get(scope, "do this"), service=SERVICE_OF.get(scope, "gmail"))
+
 
 NOT_CONNECTED = (
     "Email isn't connected for this person yet. Explain it in plain words: whoever set up sha on the computer "
@@ -60,16 +97,25 @@ def client_file(vault: Vault):
 # ---- a person's connections (SPEC §3.4 "Connections"): several, each a provider, an address and its token
 
 
-def connections(account) -> list[dict]:
-    """The person's connected accounts, in the order they were connected. Never shown to the model."""
+def connections(account, scope: str | None = None) -> list[dict]:
+    """The person's connected accounts, in the order they were connected; with `scope`, only those Google granted it
+    to. Never shown to the model."""
     path = account.dir / FILE
     data = account.vault.read_json(path, None) if path.exists() else None
     found = data.get("connections", []) if isinstance(data, dict) else []
     return [
         c
         for c in found
-        if isinstance(c, dict) and c.get("refresh_token") and c.get("email") and c.get("provider", "gmail") in PROVIDERS
+        if isinstance(c, dict)
+        and c.get("refresh_token")
+        and c.get("email")
+        and c.get("provider", "gmail") in PROVIDERS
+        and (scope is None or scope in c.get("scopes", []))
     ]
+
+
+def granted(conn: dict, scope: str) -> bool:
+    return scope in conn.get("scopes", [])
 
 
 def _save(account, found: list[dict]) -> None:
@@ -80,16 +126,23 @@ def _save(account, found: list[dict]) -> None:
         path.unlink(missing_ok=True)
 
 
-def add_connection(account, provider: str, email: str, refresh_token: str) -> None:
-    """Connect an account; connecting the same address again replaces its token (new permissions)."""
+def add_connection(account, provider: str, email: str, refresh_token: str, scopes: list[str]) -> None:
+    """Connect an account with the scopes Google granted; connecting the same address again replaces its token and
+    its permissions."""
     kept = [c for c in connections(account) if c["email"].lower() != email.lower()]
-    _save(account, [*kept, {"provider": provider, "email": email, "refresh_token": refresh_token}])
+    given = [s for s in SCOPES if s in scopes]
+    _save(account, [*kept, {"provider": provider, "email": email, "refresh_token": refresh_token, "scopes": given}])
     forget_token(account.id, email)
 
 
-def addresses(account) -> list[str]:
-    """The connected addresses (Settings → Connections, `sha mail status`). Never a token."""
-    return [c["email"] for c in connections(account)]
+def addresses(account, scope: str | None = None) -> list[str]:
+    """The connected addresses (Settings → Connections, `sha mail status`); with `scope`, those granted it."""
+    return [c["email"] for c in connections(account, scope)]
+
+
+def services(conn: dict) -> list[str]:
+    """The services a connection has at least one permission for, in order (Settings → Connections)."""
+    return [name for name, scopes in SERVICES.items() if any(s in conn.get("scopes", []) for s in scopes)]
 
 
 def address(account) -> str:
@@ -98,10 +151,10 @@ def address(account) -> str:
     return found[0] if found else ""
 
 
-def pick(account, mailbox: str = "") -> dict | None:
+def pick(account, mailbox: str = "", scope: str | None = None) -> dict | None:
     """The connection for an address the model or the person named (exact, or a single partial match), or the
-    first one when none was named."""
-    conns = connections(account)
+    first one when none was named; with `scope`, among those granted it."""
+    conns = connections(account, scope)
     wanted = mailbox.strip().lower()
     if not wanted:
         return conns[0] if conns else None
@@ -170,9 +223,10 @@ async def disconnect(account, email: str = "") -> bool:
     return revoked
 
 
-async def request(ctx, method: str, url: str, conn: dict | None = None, **kw) -> httpx.Response:
-    """A request to a Google API as the running account (its first connection by default). Raises NotConnected."""
-    conn = conn or pick(ctx.account)
+async def request(ctx, method: str, url: str, conn: dict | None = None, scope: str | None = None, **kw):
+    """A request to a Google API as the running account (its first connection granted `scope`, by default). Raises
+    NotConnected."""
+    conn = conn or pick(ctx.account, scope=scope)
     if conn is None:
         raise NotConnected
     token = await access_token(ctx, conn)

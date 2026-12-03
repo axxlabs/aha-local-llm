@@ -90,7 +90,7 @@ def _api_name(url: str) -> str:
 
 
 async def api(ctx: ToolContext, method: str, url: str, conn: dict | None, **kw) -> httpx.Response:
-    r = await google.request(ctx, method, url, conn, **kw)
+    r = await google.request(ctx, method, url, conn, scope=google.DRIVE, **kw)
     if r.status_code == 403:
         text = r.text.lower()
         if "insufficient" in text:
@@ -106,7 +106,7 @@ async def call(ctx: ToolContext, method: str, url: str, conn: dict | None, **kw)
     try:
         return await api(ctx, method, url, conn, **kw)
     except google.NotConnected:
-        return ToolResult(google.NOT_CONNECTED, error=True)
+        return ToolResult(google.unavailable(ctx.account, google.DRIVE), error=True)
     except NoDrive:
         return ToolResult(NO_DRIVE, error=True)
     except ApiOff as e:
@@ -133,13 +133,13 @@ def refs(account, value) -> list[tuple[dict, str]]:
     if not m:
         return []
     if m.group(1):
-        conn = google.pick(account, m.group(1))
+        conn = google.pick(account, m.group(1), google.DRIVE)
         return [(conn, m.group(2))] if conn else []
-    return [(conn, m.group(2)) for conn in google.connections(account)]
+    return [(conn, m.group(2)) for conn in google.connections(account, google.DRIVE)]
 
 
 def shown(account, conn: dict, fid: str) -> str:
-    return f"{conn['email']}/{fid}" if len(google.connections(account)) > 1 else fid
+    return f"{conn['email']}/{fid}" if len(google.connections(account, google.DRIVE)) > 1 else fid
 
 
 def kind_of(mime: str) -> str:
@@ -163,8 +163,8 @@ async def get(ctx: ToolContext, conn: dict, fid: str) -> dict | ToolResult:
 
 async def get_ref(ctx: ToolContext, value) -> tuple[dict, dict] | ToolResult:
     """The file a tool was given, read from Drive: (its connection, the file)."""
-    if not google.connections(ctx.account):
-        return ToolResult(google.NOT_CONNECTED, error=True)
+    if not google.connections(ctx.account, google.DRIVE):
+        return ToolResult(google.unavailable(ctx.account, google.DRIVE), error=True)
     places = refs(ctx.account, value)
     if not places:
         return ToolResult("Give the file's id from drive_search or drive_list, exactly as shown.", error=True)
@@ -211,14 +211,15 @@ class Names:
 
 
 def _conns(ctx: ToolContext, account: str) -> list[dict] | ToolResult:
-    conns = google.connections(ctx.account)
+    conns = google.connections(ctx.account, google.DRIVE)
     if not conns:
-        return ToolResult(google.NOT_CONNECTED, error=True)
+        return ToolResult(google.unavailable(ctx.account, google.DRIVE), error=True)
     if account := str(account or "").strip():
-        one = google.pick(ctx.account, account)
+        one = google.pick(ctx.account, account, google.DRIVE)
         if one is None:
             return ToolResult(
-                f"No connected account matches “{account}”. Connected: {', '.join(google.addresses(ctx.account))}.",
+                f"No connected account matches “{account}”. Connected: "
+                f"{', '.join(google.addresses(ctx.account, google.DRIVE))}.",
                 error=True,
             )
         return [one]
@@ -384,7 +385,7 @@ async def drive_list(args: dict, ctx: ToolContext) -> ToolResult:
     names.known[where["id"]] = where.get("name", "")
     lines = [await names.line(f) for f in r.get("files", [])]
     head = f"“{where.get('name', '')}”" + (
-        f" in {conn['email']}'s Drive" if len(google.connections(ctx.account)) > 1 else ""
+        f" in {conn['email']}'s Drive" if len(google.connections(ctx.account, google.DRIVE)) > 1 else ""
     )
     if not lines:
         return ToolResult(f"{head} is empty.")
@@ -568,7 +569,7 @@ async def drive_create(args: dict, ctx: ToolContext) -> ToolResult:
     if isinstance(found, ToolResult):
         return found
     conn, where = found
-    several = len(google.connections(ctx.account)) > 1
+    several = len(google.connections(ctx.account, google.DRIVE)) > 1
     content = str(args.get("content", "") or "")[:MAX_CONTENT]
     if kind == "sheet":
         rows = rows_of(content)
@@ -632,7 +633,7 @@ async def drive_change(args: dict, ctx: ToolContext) -> ToolResult:
     conn, file = found
     if refused := read_only(file):
         return refused
-    several = len(google.connections(ctx.account)) > 1
+    several = len(google.connections(ctx.account, google.DRIVE)) > 1
     names = Names(ctx, conn)
     old = file.get("parents", [""])[0]
     here = await names.of(old) if old else "?"

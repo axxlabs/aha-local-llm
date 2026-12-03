@@ -398,8 +398,8 @@ async def test_with_two_accounts_ids_from_a_search_read_and_list(fake, two, conf
         fe.dir / "mail.json",
         {
             "connections": [
-                {"provider": "gmail", "email": "hb@example.com", "refresh_token": "rt-hb"},
-                {"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe"},
+                {"provider": "gmail", "email": "hb@example.com", "refresh_token": "rt-hb", "scopes": list(gapi.SCOPES)},
+                {"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe", "scopes": list(gapi.SCOPES)},
             ]
         },
     )

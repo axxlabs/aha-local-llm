@@ -167,11 +167,19 @@ def two(accounts):
     accounts.vault.write_json(gapi.client_file(accounts.vault), {"client_id": "c", "client_secret": "s"})
     fe.vault.write_json(
         fe.dir / "mail.json",
-        {"connections": [{"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe"}]},
+        {
+            "connections": [
+                {"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe", "scopes": list(gapi.SCOPES)}
+            ]
+        },
     )
     hb.vault.write_json(
         hb.dir / "mail.json",
-        {"connections": [{"provider": "gmail", "email": "hb@example.com", "refresh_token": "rt-hb"}]},
+        {
+            "connections": [
+                {"provider": "gmail", "email": "hb@example.com", "refresh_token": "rt-hb", "scopes": list(gapi.SCOPES)}
+            ]
+        },
     )
     return fe, hb
 
@@ -317,7 +325,7 @@ def test_the_documents_feature_is_gone(registry, tmp_path):
 async def test_several_accounts_are_all_searched_and_each_email_answers_from_its_own(google, two, config):
     """SPEC §3.4 "Connections": a second Gmail account for the same person."""
     fe, _ = two
-    gapi.add_connection(fe, "gmail", "fe.work@example.com", "rt-fe2")
+    gapi.add_connection(fe, "gmail", "fe.work@example.com", "rt-fe2", list(gapi.SCOPES))
     assert gapi.addresses(fe) == ["fe@example.com", "fe.work@example.com"]
     ctx = ctx_for(fe, config)
     found = await call("email_search", {"query": ""}, ctx)
@@ -351,7 +359,9 @@ async def test_several_accounts_are_all_searched_and_each_email_answers_from_its
     )
     assert refused.error and len(google.sent) == 2  # never from an address that isn't theirs
 
-    gapi.add_connection(fe, "gmail", "fe.work@example.com", "rt-fe2")  # connecting again replaces, never doubles
+    gapi.add_connection(
+        fe, "gmail", "fe.work@example.com", "rt-fe2", list(gapi.SCOPES)
+    )  # connecting again replaces, never doubles
     assert gapi.addresses(fe) == ["fe@example.com", "fe.work@example.com"]
     assert await gapi.disconnect(fe, "fe.work@example.com")
     assert google.revoked == ["rt-fe2"] and gapi.addresses(fe) == ["fe@example.com"]
@@ -451,3 +461,37 @@ async def test_without_the_permission_it_says_to_connect_again(google, two, conf
     approvals = FakeApprovals(Decision(True))
     result = await mail.email_change({"ids": "m1fe0001", "change": "archive"}, ctx_for(two[0], config, approvals))
     assert result.error and "sha mail connect" in result.text
+
+
+def given(account, *scopes) -> None:
+    """Connect an account with only these permissions, as if the rest were left unticked on Google's page."""
+    account.vault.write_json(
+        account.dir / "mail.json",
+        {
+            "connections": [
+                {"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe", "scopes": [*scopes]}
+            ]
+        },
+    )
+
+
+async def test_each_tool_uses_only_the_permissions_given_and_says_which_is_missing(google, two, config):
+    """SPEC §3.4 "Connections" (2026-12-03: the person chooses what to give, and sha copes): a tool needing a
+    permission that wasn't given says which one and how to add it, and calls nothing at Google."""
+    fe, _ = two
+    ctx = ctx_for(fe, config)
+    given(fe, gapi.DRIVE)  # Drive only
+    for result in (
+        await call("email_search", {"query": "x"}, ctx),
+        await mail.email_send({"to": "a@example.com", "body": "hi"}, ctx),
+        await call("calendar_list", {"start": "2026-11-26"}, ctx),
+    ):
+        assert result.error and "without letting sha" in result.text and "--services" in result.text
+    assert not google.requests
+
+    given(fe, gapi.READ)  # Gmail to read, nothing else
+    found = await call("email_search", {"query": ""}, ctx)
+    assert not found.error and "Booking confirmed" in found.text
+    draft = await mail.email_draft({"to": "a@example.com", "body": "hi"}, ctx)
+    assert draft.error and "draft and send email" in draft.text and "--services gmail" in draft.text
+    assert gapi.services(gapi.connections(fe)[0]) == ["gmail"]

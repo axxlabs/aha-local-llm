@@ -22,7 +22,7 @@ from .. import messages
 from ..approvals import Field
 from ..policy.emails import emails_in
 from . import google, guard
-from .google import NOT_CONNECTED, NotConnected, addresses, connections, pick
+from .google import COMPOSE, MODIFY, READ, NotConnected, addresses, connections, pick, unavailable
 from .registry import Registry, Tool, ToolContext, ToolResult, params, string
 
 GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -92,11 +92,11 @@ def body_text(payload: dict) -> tuple[str, list[str]]:
 MESSAGE_ID = re.compile(r"^(?:([^/\s]+@[^/\s]+)/)?([0-9a-zA-Z]{6,64})$")
 
 
-def message_ref(account, value: str) -> tuple[dict, str] | None:
+def message_ref(account, value: str, scope: str | None = None) -> tuple[dict, str] | None:
     m = MESSAGE_ID.match(str(value or "").strip())
     if not m:
         return None
-    conn = pick(account, m.group(1) or "")
+    conn = pick(account, m.group(1) or "", scope)
     return (conn, m.group(2)) if conn else None
 
 
@@ -108,14 +108,15 @@ async def email_search(args: dict, ctx: ToolContext) -> ToolResult:
     query = " ".join(str(args.get("query", "")).split())
     count = args.get("max", MAX_RESULTS)
     count = max(1, min(MAX_RESULTS, count if isinstance(count, int) and not isinstance(count, bool) else 10))
-    conns = connections(ctx.account)
+    conns = connections(ctx.account, READ)
     if not conns:
-        return ToolResult(NOT_CONNECTED, error=True)
+        return ToolResult(unavailable(ctx.account, READ), error=True)
     if mailbox := str(args.get("mailbox", "") or "").strip():
-        one = pick(ctx.account, mailbox)
+        one = pick(ctx.account, mailbox, READ)
         if one is None:
             return ToolResult(
-                f"No connected mailbox matches “{mailbox}”. Connected: {', '.join(addresses(ctx.account))}.", error=True
+                f"No connected mailbox matches “{mailbox}”. Connected: {', '.join(addresses(ctx.account, READ))}.",
+                error=True,
             )
         conns = [one]
     lines, failed = [], []
@@ -143,7 +144,7 @@ async def email_search(args: dict, ctx: ToolContext) -> ToolResult:
                 f"  {unescape(msg.get('snippet', ''))}"
             )
     if failed and len(failed) == len(conns):
-        return ToolResult(NOT_CONNECTED, error=True)
+        return ToolResult(unavailable(ctx.account, READ), error=True)
     lost = f"\n(Couldn't reach {', '.join(failed)}: it may need connecting again.)" if failed else ""
     if not lines:
         return ToolResult(f"No email matches “{query}”.{lost}")
@@ -154,16 +155,16 @@ async def email_search(args: dict, ctx: ToolContext) -> ToolResult:
 
 
 async def email_read(args: dict, ctx: ToolContext) -> ToolResult:
-    if not connections(ctx.account):
-        return ToolResult(NOT_CONNECTED, error=True)
-    ref = message_ref(ctx.account, str(args.get("id", "")))
+    if not connections(ctx.account, READ):
+        return ToolResult(unavailable(ctx.account, READ), error=True)
+    ref = message_ref(ctx.account, str(args.get("id", "")), READ)
     if ref is None:
         return ToolResult("Give a message id from email_search, exactly as shown.", error=True)
     conn, mid = ref
     try:
         msg = await gmail(ctx, "GET", f"/messages/{mid}", conn, params={"format": "full"})
     except NotConnected:
-        return ToolResult(NOT_CONNECTED, error=True)
+        return ToolResult(unavailable(ctx.account, READ), error=True)
     except httpx.HTTPStatusError as e:
         if e.response.status_code in (400, 404):
             return ToolResult("There's no such email. Use email_search to find ids.", error=True)
@@ -206,12 +207,12 @@ def build(to: str, cc: str, subject: str, body: str, reply: dict | None) -> Emai
 
 def _compose(kind: str):
     async def handler(args: dict, ctx: ToolContext) -> ToolResult:
-        if not connections(ctx.account):
-            return ToolResult(NOT_CONNECTED, error=True)
+        if not connections(ctx.account, COMPOSE):
+            return ToolResult(unavailable(ctx.account, COMPOSE), error=True)
         reply, thread = None, None
-        conn = pick(ctx.account, str(args.get("from", "") or ""))
+        conn = pick(ctx.account, str(args.get("from", "") or ""), COMPOSE)
         if conn is None:
-            return ToolResult(f"“from” must be one of: {', '.join(addresses(ctx.account))}.", error=True)
+            return ToolResult(f"“from” must be one of: {', '.join(addresses(ctx.account, COMPOSE))}.", error=True)
         reply_id = str(args.get("reply_to", "") or "").strip()
         if reply_id:
             ref = message_ref(ctx.account, reply_id)
@@ -236,7 +237,7 @@ def _compose(kind: str):
                 "Give a subject: a short line saying what the email is about, in the language of the email.",
                 error=True,
             )
-        several = len(connections(ctx.account)) > 1
+        several = len(connections(ctx.account, COMPOSE)) > 1
         fields = [Field("From", conn["email"])] if several else []  # which of their addresses (SPEC §3.4)
         fields += [
             Field("To", " ".join(str(args.get("to", "")).split())),
@@ -254,11 +255,11 @@ def _compose(kind: str):
         values = dict(zip((f.label for f in fields), decision.values, strict=False))
         to, cc, subj, body = values["To"], values["Cc"], values["Subject"], values["Message"]
         if several:
-            conn = pick(ctx.account, values["From"]) if "@" in values["From"] else None
+            conn = pick(ctx.account, values["From"], COMPOSE) if "@" in values["From"] else None
             if conn is None or conn["email"].lower() != values["From"].strip().lower():
                 return ToolResult(
                     "Not sent: From must be one of the user's connected addresses "
-                    f"({', '.join(addresses(ctx.account))}).",
+                    f"({', '.join(addresses(ctx.account, COMPOSE))}).",
                     error=True,
                 )
             if conn["email"] != home["email"]:
@@ -337,21 +338,21 @@ def labels_line(ids: list[str], names: dict[str, str]) -> str:
 
 
 async def email_change(args: dict, ctx: ToolContext) -> ToolResult:
-    if not connections(ctx.account):
-        return ToolResult(NOT_CONNECTED, error=True)
+    if not connections(ctx.account, MODIFY):
+        return ToolResult(unavailable(ctx.account, MODIFY), error=True)
     change = str(args.get("change", "") or "").strip().lower().replace(" ", "_").replace("-", "_")
     if change not in CHANGES:
         return ToolResult(f"change must be one of: {', '.join(CHANGES)}.", error=True)
     raw = [i for i in re.split(r"[,\s]+", str(args.get("ids", "") or "")) if i]
     if not raw or len(raw) > MAX_CHANGE:
         return ToolResult(f"Give 1 to {MAX_CHANGE} message ids from email_search, comma-separated.", error=True)
-    refs = [message_ref(ctx.account, i) for i in raw]
+    refs = [message_ref(ctx.account, i, MODIFY) for i in raw]
     if None in refs:
         return ToolResult("Give message ids from email_search, exactly as shown.", error=True)
     label = " ".join(str(args.get("label", "") or "").split())
     if change in ("label", "unlabel") and not LABEL_NAME.fullmatch(label):
         return ToolResult("Give the label's name, e.g. 'Bills' or 'Home/Insurance'.", error=True)
-    several = len(connections(ctx.account)) > 1
+    several = len(connections(ctx.account, MODIFY)) > 1
     listed, by_box = [], {}
     for conn, mid in refs:
         try:
@@ -363,7 +364,7 @@ async def email_change(args: dict, ctx: ToolContext) -> ToolResult:
                 params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
             )
         except NotConnected:
-            return ToolResult(NOT_CONNECTED, error=True)
+            return ToolResult(unavailable(ctx.account, MODIFY), error=True)
         except httpx.HTTPStatusError as e:
             if e.response.status_code in (400, 404):
                 return ToolResult(f"There's no email {mid}. Use email_search to find ids.", error=True)

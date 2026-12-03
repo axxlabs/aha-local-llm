@@ -667,7 +667,15 @@ class Channel:
         """Settings → Connections (SPEC §7.4): what this person connected sha to. Addresses only, never a token."""
         if r.msg.get("t") == "email_disconnect":
             await actions.disconnect_email(r.account, clean_text(r.msg.get("email"), 320) or "", via="settings")
-        await r.reply({"t": "connections", "email": google.address(r.account), "emails": google.addresses(r.account)})
+        given = [{"email": c["email"], "services": google.services(c)} for c in google.connections(r.account)]
+        await r.reply(
+            {
+                "t": "connections",
+                "email": google.address(r.account),
+                "emails": google.addresses(r.account),
+                "accounts": given,  # what each was given (SPEC §3.4 "Connections")
+            }
+        )
 
     async def _devices(self, r: Request) -> None:
         await r.reply({"t": "devices", "items": self._device_list(r.account, r.device)})

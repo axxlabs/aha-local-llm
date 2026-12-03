@@ -189,7 +189,8 @@
     ],
     "connections": [
       "email",
-      "emails"
+      "emails",
+      "accounts?"
     ],
     "devices": [
       "items"

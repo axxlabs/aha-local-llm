@@ -225,7 +225,7 @@ async def test_the_calendar_is_chosen_by_the_name_the_person_used(cal, two, conf
 
 async def test_with_two_accounts_both_calendars_show_and_each_is_chosen_by_its_address(cal, two, config):  # noqa: F811
     fe, _ = two
-    gapi.add_connection(fe, "gmail", "fe.work@example.com", "rt-fe2")
+    gapi.add_connection(fe, "gmail", "fe.work@example.com", "rt-fe2", list(gapi.SCOPES))
     ctx = ctx_for(fe, config)
     both = await call("calendar_list", {"start": "2026-11-26"}, ctx)
     assert "Dentist" in both.text and "Team offsite" in both.text
@@ -319,3 +319,22 @@ def test_an_event_line_says_the_persons_own_answer():
     assert describe(invited("needsAction"), tz).endswith("not replied")
     assert describe(invited("accepted"), tz).endswith("with sam@example.com")
     assert describe({**when, "id": "e2", "summary": "Gym"}, tz) == "[e2] Gym: 2026-12-02 to 2026-12-03"
+
+
+async def test_the_calendar_without_its_list_is_the_persons_own_one(monkeypatch, two, config):  # noqa: F811
+    """SPEC §3.4: the events given but not the list of calendars: sha uses the person's own calendar and never asks
+    Google for the list."""
+    cal = FakeCalendar()
+    monkeypatch.setattr(gapi, "TRANSPORT", httpx.MockTransport(cal))
+    gapi._tokens.clear()
+    fe, _ = two
+    fe.vault.write_json(
+        fe.dir / "mail.json",
+        {
+            "connections": [
+                {"provider": "gmail", "email": "fe@example.com", "refresh_token": "rt-fe", "scopes": [gapi.EVENTS]}
+            ]
+        },
+    )
+    cals = await calendar.calendars(ctx_for(fe, config))
+    assert [c.id for c in cals] == ["primary"]

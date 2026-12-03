@@ -39,7 +39,7 @@ class NoCalendar(Exception):
 
 
 async def api(ctx: ToolContext, method: str, path: str, conn: dict | None = None, **kw) -> dict:
-    r = await google.request(ctx, method, API + path, conn, **kw)
+    r = await google.request(ctx, method, API + path, conn, scope=google.EVENTS, **kw)
     if r.status_code == 403 and "insufficient" in r.text.lower():
         raise NoCalendar
     r.raise_for_status()
@@ -51,7 +51,7 @@ async def call(ctx: ToolContext, method: str, path: str, conn: dict | None = Non
     try:
         return await api(ctx, method, path, conn, **kw)
     except google.NotConnected:
-        return ToolResult(google.NOT_CONNECTED, error=True)
+        return ToolResult(google.unavailable(ctx.account, google.EVENTS), error=True)
     except NoCalendar:
         return ToolResult(NO_CALENDAR, error=True)
     except httpx.HTTPStatusError as e:
@@ -82,19 +82,23 @@ class Cal:
 
 def own(ctx: ToolContext, conn: dict | None = None) -> Cal:
     """The primary calendar of a connected account (the first one by default)."""
-    conn = conn or google.pick(ctx.account)
-    several = len(google.connections(ctx.account)) > 1
+    conn = conn or google.pick(ctx.account, scope=google.EVENTS)
+    several = len(google.connections(ctx.account, google.EVENTS)) > 1
     return Cal("primary", conn["email"] if conn else "your calendar", True, conn, several)
 
 
 async def calendars(ctx: ToolContext) -> list[Cal] | ToolResult:
-    """Every calendar of every connected account (SPEC §3.4 "Connections"); the own ones named by their address."""
-    conns = google.connections(ctx.account)
+    """Every calendar of every connected account with the calendar (SPEC §3.4 "Connections"); the own ones named by
+    their address. An account given the events but not the list of calendars has its own calendar only."""
+    conns = google.connections(ctx.account, google.EVENTS)
     if not conns:
-        return ToolResult(google.NOT_CONNECTED, error=True)
+        return ToolResult(google.unavailable(ctx.account, google.EVENTS), error=True)
     several = len(conns) > 1
     cals: list[Cal] = []
     for conn in conns:
+        if not google.granted(conn, google.CALENDARS):
+            cals.append(own(ctx, conn))
+            continue
         found = await call(ctx, "GET", "/users/me/calendarList", conn, params={"maxResults": 250})
         if isinstance(found, ToolResult):
             if not several:

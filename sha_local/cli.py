@@ -669,7 +669,9 @@ def cmd_mail(a) -> None:
         return
     if a.action == "status":
         for row in admin({"cmd": "mail_status"})["accounts"]:
-            print(f"{row['name']:<20} {', '.join(row.get('emails') or []) or '(not connected)'}")
+            conns = row.get("connections") or []
+            shown = "; ".join(f"{c['email']} ({', '.join(c['services']) or 'nothing'})" for c in conns)
+            print(f"{row['name']:<20} {shown or '(not connected)'}")
         return
     if not a.account:
         die(f"Whose mail? sha mail {a.action} <person>")
@@ -685,32 +687,46 @@ def cmd_mail(a) -> None:
             )
         )
         return
-    client = admin({"cmd": "mail_client"})
+    from .tools import google
+
+    chosen = [x.strip().lower() for x in (a.services or "gmail,calendar,drive").split(",") if x.strip()]
+    if not chosen or any(x not in google.SERVICES for x in chosen):
+        die(f"--services is a comma-separated choice of: {', '.join(google.SERVICES)}")
+    client = {**admin({"cmd": "mail_client"}), "scopes": google.scopes_for(chosen)}
     tokens = google_sign_in(client, a.email or "")
-    granted = set(tokens.get("scope", "").split())
-    if not set(client["scopes"]) <= granted:
-        die("Some permissions weren't granted (tick every box on Google's page). Nothing was saved.")
+    granted = [s for s in tokens.get("scope", "").split() if s in google.SCOPES]
+    if not granted:
+        die("No permission was given on Google's page (every box was left unticked). Nothing was saved.")
     if not tokens.get("refresh_token"):
         die(
             "Google didn't return a long-lived token. Remove the app at https://myaccount.google.com/permissions "
             "and connect again."
         )
-    profile = httpx.get(
-        "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+    # The address from the sign-in itself (openid email), whatever else was given: Gmail's profile needs Gmail.
+    who = httpx.get(
+        "https://openidconnect.googleapis.com/v1/userinfo",
         headers={"Authorization": f"Bearer {tokens['access_token']}"},
         timeout=20,
     )
-    profile.raise_for_status()
-    email = profile.json()["emailAddress"]
+    who.raise_for_status()
+    email = who.json()["email"]
     done = admin(
-        {"cmd": "mail_connect", "account": a.account, "email": email, "refresh_token": tokens["refresh_token"]}
+        {
+            "cmd": "mail_connect",
+            "account": a.account,
+            "email": email,
+            "refresh_token": tokens["refresh_token"],
+            "scopes": granted,
+        }
     )
     if len(done.get("emails") or []) > 1:
         print(f"{a.account} now has {len(done['emails'])} accounts connected: {', '.join(done['emails'])}.")
-    print(
-        f"Connected {email} for {a.account}: their mail and calendar. sha can now read them, and sends, drafts "
-        "or changes events only after they approve each one."
-    )
+    given = [google.SCOPE_WORDS[s] for s in google.SCOPES if s in granted]
+    missing = [google.SCOPE_WORDS[s] for s in google.SCOPES if s not in granted]
+    print(f"Connected {email} for {a.account}. sha may: {'; '.join(given)}.")
+    if missing:
+        print(f"Not given: {'; '.join(missing)}. sha says so if asked for one; connect again to add it.")
+    print("Every email sent, event changed or file written still needs their approval, each time.")
 
 
 def cmd_memory(a) -> None:
@@ -1064,6 +1080,11 @@ Then for each person: sha mail connect <person>""",
     s.add_argument("action", choices=["setup", "connect", "disconnect", "status"])
     s.add_argument("account", nargs="?", help="the person (for connect and disconnect)")
     s.add_argument("--client", help="for setup: the OAuth client JSON downloaded from Google Cloud")
+    s.add_argument(
+        "--services",
+        help="for connect: what this person lets sha use, comma-separated from gmail, calendar, drive (default: all "
+        "three); they can still untick any box on Google's page",
+    )
     s.add_argument(
         "--email",
         help="for connect: suggest this Google account on the sign-in page; for disconnect: only this address "
