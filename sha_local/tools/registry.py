@@ -119,7 +119,7 @@ class Tool:
     parameters: dict
     handler: Handler
     # Its results show outside content (pages, search results, mail, documents, events): the addresses in them
-    # count as shown to the task (SPEC §5.2 rule 7). Others (errors, echoes, sha's own notes) never do (SHA-01).
+    # count as shown to the task (SPEC §5.2 rule 7). Others (errors, echoes, sha's own notes) never do.
     shows: bool = False
 
     def spec(self) -> dict:

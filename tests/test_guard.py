@@ -121,7 +121,7 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
     c.account = acct
     _, verdict, refused = await guard.open_address(c, "https://www.another-example.com/", "fetch_url")
     assert refused is None and verdict.outcome == "run" and verdict.why == "open_any" and c.approvals.asked == []
-    # A path or extra host labels sha wrote can carry data (SHA-02): the switch doesn't cover them
+    # A path or extra host labels sha wrote can carry data: the switch doesn't cover them
     for url in ("https://another-example.net/d4t4", "https://d4t4.another-example.org/", "https://x.github.io/"):
         c = ctx(Decision(False, []))
         c.account = acct
@@ -140,7 +140,7 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
 
 
 async def test_only_outside_content_shows_addresses():
-    """SHA-01: an address counts as shown only from a tool that returns outside content (a page, a search, mail,
+    """An address counts as shown only from a tool that returns outside content (a page, a search, mail,
     documents), and never from an error: an echo of the model's own words isn't a link it read."""
     from sha_local.tools.registry import Registry, Tool, ToolResult, params
 

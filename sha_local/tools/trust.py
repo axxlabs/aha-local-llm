@@ -96,7 +96,7 @@ def _save(account: Account, found: dict, open_any: bool | None = None) -> None:
 def opens_any(account: Account) -> bool:
     """Security's "Open websites to read without asking" (SPEC §5.7, 2026-12-03): no "Open site?" card for a
     site's plain home page sha typed (links it read never ask). A path or extra host labels sha wrote still ask:
-    they can carry data (SHA-02)."""
+    they can carry data."""
     path = account.dir / FILE
     data = account.vault.read_json(path, None) if path.exists() else None
     return isinstance(data, dict) and data.get("open_any") is True

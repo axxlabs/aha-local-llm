@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-"""Logging a failure without its message (security assessment 2026-12-03, SHA-25).
+"""Logging a failure without its message.
 
 An exception's text can hold what the person asked for: an HTTP error names the address it fetched (a search, a
 mail id). The journal isn't encrypted, and on a release install others in `adm` or `wheel` can read it. So a

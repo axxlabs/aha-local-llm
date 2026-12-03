@@ -224,7 +224,7 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
     assert set(MODELS) == set(cli.MODEL_FILES) == set(ini.sections()) - {"*"}
     for model, files in cli.MODEL_FILES.items():
         assert [Path(ini[model]["model"]).name, Path(ini[model]["mmproj"]).name] == list(files)  # and a vision file
-        for name, url in files.items():  # a fixed revision and a hash for every file (SHA-10)
+        for name, url in files.items():  # a fixed revision and a hash for every file
             assert "/resolve/main/" not in url and re.fullmatch(r"[0-9a-f]{64}", cli.FILE_SHA256[name])
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path)
     only_default = cli.render_models_ini(config)
@@ -378,7 +378,7 @@ async def test_show_image_sends_a_web_image_to_the_chat_and_nothing_else(ctx, mo
 
 
 def test_a_model_file_counts_only_when_its_hash_is_the_releases(tmp_path, monkeypatch):
-    """SHA-10: a file whose SHA-256 isn't the one the (signed) release names is refused; a checked one is
+    """A file whose SHA-256 isn't the one the (signed) release names is refused; a checked one is
     remembered by a stamp, so doctor doesn't hash 23 GB every time, and a changed file is checked again."""
     import hashlib
 
@@ -396,7 +396,7 @@ def test_a_model_file_counts_only_when_its_hash_is_the_releases(tmp_path, monkey
 
 
 def test_a_failure_is_logged_without_its_message(caplog):
-    """SHA-25: an exception's text can name what the person asked for; the journal gets its type and place only."""
+    """An exception's text can name what the person asked for; the journal gets its type and place only."""
     import logging
 
     from sha_local import logs

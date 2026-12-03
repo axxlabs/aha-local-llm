@@ -224,7 +224,7 @@ def backup(data: Path, release: int) -> Path:
 def restore(data: Path, archive: Path) -> None:
     """Put the data folder back as the backup has it, but each person's devices as they are now: a device's file
     holds its ratchet, and an older ratchet would encrypt again with message keys already used, which the gateway
-    saw (SHA-13). Device files have no storage migration of their own, so the current ones still read. A device
+    saw. Device files have no storage migration of their own, so the current ones still read. A device
     paired since the backup stays paired; one removed since stays removed."""
     aside = data.with_name(data.name + ".failed")
     shutil.rmtree(aside, ignore_errors=True)

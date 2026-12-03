@@ -12,7 +12,7 @@
 # Each account that runs sha (`sha` on a release install, a developer's own login on hot staging: both can be on
 # one computer) is registered by setup-key.sh as /etc/sha/owners/<account>. Its keys are sealed with system-scope
 # systemd-creds (host key + TPM) into /etc/sha/<account>/<name>.cred and published as /run/sha/<account>/<name>,
-# mode 0440, root's, readable by the account's group (SHA-15). As root the paths are fixed; anyone else (the tests) must name them in
+# mode 0440, root's, readable by the account's group. As root the paths are fixed; anyone else (the tests) must name them in
 # SHA_KEY_DIR and SHA_KEY_RUN and gets no chown.
 set -euo pipefail
 umask 077
@@ -42,7 +42,7 @@ owner_ok() {
 
 # publish <account> <name> <plaintext file>: replace /run/sha/<account>/<name> in one step. As root the folder and
 # the file are root's, readable by the account's group only: a folder the account owned could be swapped for a link,
-# and root's mv would land the key's file wherever it pointed (security assessment 2026-12-03, SHA-15).
+# and root's mv would land the key's file wherever it pointed.
 publish() {
   if [ "$ROOT_MODE" -eq 1 ]; then
     if [ -L "$RUN/$1" ] || { [ -e "$RUN/$1" ] && [ "$(stat -c %u "$RUN/$1")" != 0 ]; }; then

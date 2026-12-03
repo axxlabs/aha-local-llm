@@ -153,7 +153,7 @@ def test_export_is_decrypted_for_the_person(accounts, tmp_path):
 
 
 def test_the_recovery_code_is_printed_only_to_a_terminal(monkeypatch, capsys):
-    """SHA-09: a coding agent doing the setup captures what `sha init` prints; the code goes to a terminal only."""
+    """A coding agent doing the setup captures what `sha init` prints; the code goes to a terminal only."""
     from sha_local import cli
 
     key = bytes(range(32))
