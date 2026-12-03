@@ -24,7 +24,10 @@ none of it. Website: https://axxlabs.ai/sha/
 
 Open Claude Code (or another coding agent that can run commands) on the computer that will run sha and say:
 
-> Install sha for me by following https://axxlabs.ai/sha/install.md
+> Install sha for me by following https://axxlabs.ai/sha/install.md. Release key SHA256:F41dLsvHV1NKZN2+kLP28s3zus0xfH7JUA3ZpLfOnVg
+
+The release key's fingerprint is `SHA256:F41dLsvHV1NKZN2+kLP28s3zus0xfH7JUA3ZpLfOnVg` (backup `SHA256:H9N+gXkJoi0OlqDYRm+7/A2ERZx4lvxnWjQRLJ51X3Q`).
+The agent shows the key that signed the release; compare it with this one.
 
 It gets the newest release and checks its signature, checks your machine, asks you a few questions (which
 gateway, your household's name and timezone, automatic updates), downloads the model and sets everything up.
