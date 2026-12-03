@@ -400,6 +400,7 @@ TOOLS = (
             },
         ),
         whatsapp_read,
+        shows=True,
     ),
     Tool(
         "whatsapp_send",

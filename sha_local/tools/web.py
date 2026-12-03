@@ -208,6 +208,7 @@ def register(reg: Registry) -> None:
             "the results with their links. Click a result or open it with fetch_url for the details.",
             params(["query"], query=string("Specific search words, e.g. 'Flat Iron Kings Cross opening hours'")),
             web_search,
+            shows=True,
         )
     )
     reg.add(
@@ -217,6 +218,7 @@ def register(reg: Registry) -> None:
             "numbers on the actual page.",
             params(["url"], url=string("The page's full http(s) address")),
             fetch_url,
+            shows=True,
         )
     )
     reg.add(

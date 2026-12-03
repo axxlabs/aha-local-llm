@@ -290,6 +290,7 @@ HARNESS_TOOLS = (
         "something isn't on the page.",
         params(["part"], part={"type": "integer", "description": "The part to read, e.g. 2"}),
         browser_read_more,
+        shows=True,
     ),
     Tool(
         "browser_login",
@@ -297,6 +298,7 @@ HARNESS_TOOLS = (
         "the sign-in form. You never see their details. Returns whether they're signed in now and the page.",
         params(),
         browser_login,
+        shows=True,
     ),
     Tool(
         "browser_human_check",
@@ -305,6 +307,7 @@ HARNESS_TOOLS = (
         "click. Never try to solve a picture puzzle yourself.",
         params(),
         browser_human_check,
+        shows=True,
     ),
 )
 
@@ -322,7 +325,13 @@ async def register(reg: Registry, pool: BrowserPool, wait: float = 60) -> int:
         if not offered(t.name):
             continue
         reg.add(
-            Tool(t.name, (t.description or "") + SEEN_ONLY_BY_YOU.get(t.name, ""), t.inputSchema, make_handler(t.name))
+            Tool(
+                t.name,
+                (t.description or "") + SEEN_ONLY_BY_YOU.get(t.name, ""),
+                t.inputSchema,
+                make_handler(t.name),
+                shows=True,
+            )
         )
         count += 1
     if count:

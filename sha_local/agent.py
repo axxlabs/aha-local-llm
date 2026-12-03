@@ -827,8 +827,6 @@ class Agent:
             for call in reply.tool_calls:
                 before = len(ctx.task.record)
                 result = await self.registry.call(call.name, call.arguments, ctx)
-                # Links the task was shown (SPEC §5.2): the whole page's, whose view leaves the addresses out (§3.4)
-                addresses.remember(ctx.task.seen_urls, result.full or result.text)
                 await record(
                     {
                         "kind": "tool",

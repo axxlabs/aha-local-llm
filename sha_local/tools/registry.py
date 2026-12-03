@@ -19,6 +19,7 @@ from ..approvals import MASK, Approvals
 from ..config import Config
 from ..items import Image
 from ..markers import neutralise
+from ..policy import addresses
 
 log = logging.getLogger("sha.tools")
 
@@ -116,6 +117,9 @@ class Tool:
     description: str
     parameters: dict
     handler: Handler
+    # Its results show outside content (pages, search results, mail, documents, events): the addresses in them
+    # count as shown to the task (SPEC §5.2 rule 7). Others (errors, echoes, sha's own notes) never do (SHA-01).
+    shows: bool = False
 
     def spec(self) -> dict:
         return {
@@ -167,6 +171,8 @@ class Registry:
             result.text = redact(result.text, ctx.task.secrets)
         if not result.error:
             ctx.task.ran.add(name)
+            if tool.shows:
+                addresses.remember(ctx.task.seen_urls, result.full or result.text)
             if line := " ".join(result.did.split()):
                 ctx.task.record.append(redact(f"{name}: {line}", ctx.task.secrets)[:MAX_DID])
         return result

@@ -429,6 +429,7 @@ def register(reg: Registry) -> None:
                 calendar=CALENDAR_ARG,
             ),
             calendar_list,
+            shows=True,
         )
     )
     reg.add(

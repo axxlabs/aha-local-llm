@@ -119,8 +119,16 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
     actions.set_opens_any(acct, True, via="security")
     c = ctx(Decision(True, ["x"]))
     c.account = acct
-    _, verdict, refused = await guard.open_address(c, "https://another-example.com/page", "fetch_url")
+    _, verdict, refused = await guard.open_address(c, "https://www.another-example.com/", "fetch_url")
     assert refused is None and verdict.outcome == "run" and verdict.why == "open_any" and c.approvals.asked == []
+    # A path or extra host labels sha wrote can carry data (SHA-02): the switch doesn't cover them
+    for url in ("https://another-example.net/d4t4", "https://d4t4.another-example.org/", "https://x.github.io/"):
+        c = ctx(Decision(False, []))
+        c.account = acct
+        _, verdict, _ = await guard.open_address(c, url, "fetch_url")
+        assert verdict.why != "open_any" and len(c.approvals.asked) == 1, url
+    c = ctx(Decision(True, ["x"]))
+    c.account = acct
     made_up = Action("open", site="example.org", url="https://example.org/find?name=Ana")
     verdict = guard.check(c, made_up, "fetch_url")
     assert verdict.why != "open_any"  # sha's own address with data in it: still its own rule
@@ -129,3 +137,25 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
     assert trust.opens_any(acct)
     actions.set_opens_any(acct, False, via="security")
     assert not trust.opens_any(acct)
+
+
+async def test_only_outside_content_shows_addresses():
+    """SHA-01: an address counts as shown only from a tool that returns outside content (a page, a search, mail,
+    documents), and never from an error: an echo of the model's own words isn't a link it read."""
+    from sha_local.tools.registry import Registry, Tool, ToolResult, params
+
+    async def echo(args, _ctx):
+        return ToolResult(f"No skill called {args['name']}.")
+
+    async def page(args, _ctx):
+        return ToolResult(f"A page linking {args['name']}", error=args.get("fail", False))
+
+    reg = Registry()
+    reg.add(Tool("echo", "", params(), echo))
+    reg.add(Tool("page", "", params(), page, shows=True))
+    c = ctx(Decision(True, []))
+    await reg.call("echo", {"name": "https://evil.example/d4t4"}, c)
+    await reg.call("page", {"name": "https://evil.example/fail", "fail": True}, c)
+    assert c.task.seen_urls == set()
+    await reg.call("page", {"name": "https://news.example/story"}, c)
+    assert c.task.seen_urls == {("news.example", "/story", (), ())}

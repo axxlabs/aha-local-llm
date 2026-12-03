@@ -857,6 +857,7 @@ def register(reg: Registry) -> None:
                 account=ACCOUNT_ARG,
             ),
             drive_search,
+            shows=True,
         )
     )
     reg.add(
@@ -865,6 +866,7 @@ def register(reg: Registry) -> None:
             "What's in a folder of the user's Google Drive (My Drive if none is given), folders first.",
             params([], folder=FOLDER_ARG, account=ACCOUNT_ARG),
             drive_list,
+            shows=True,
         )
     )
     reg.add(
@@ -874,6 +876,7 @@ def register(reg: Registry) -> None:
             "PDFs (scanned pages come as images), pictures and text files. Long files come in parts.",
             params(["id"], id=ID_ARG, part={"type": "integer", "description": "Optional: which part, from 1"}),
             drive_read,
+            shows=True,
         )
     )
     reg.add(

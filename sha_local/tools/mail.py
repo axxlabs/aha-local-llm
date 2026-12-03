@@ -458,6 +458,7 @@ def register(reg: Registry) -> None:
                 mailbox=string("Optional: search only this address of theirs, e.g. their work one"),
             ),
             email_search,
+            shows=True,
         )
     )
     reg.add(
@@ -466,6 +467,7 @@ def register(reg: Registry) -> None:
             "Read one email in full by its id from email_search.",
             params(["id"], id=string("Message id")),
             email_read,
+            shows=True,
         )
     )
     reg.add(
