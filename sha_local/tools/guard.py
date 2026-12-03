@@ -72,6 +72,8 @@ def check(ctx: ToolContext, action: Action, tool: str) -> Verdict:
         verdict, covered = Verdict("run", "trusted", written=verdict.written), ",".join(d for d, _ in places)
     elif key and key in ctx.task.allowed:
         verdict, covered = Verdict("run", "allowed", written=verdict.written), key
+    elif ctx.account is not None and verdict.why == "open" and trust.opens_any(ctx.account):
+        verdict, covered = Verdict("run", "open_any", written=verdict.written), action.site or ""
     else:
         return verdict
     if ctx.account is not None:

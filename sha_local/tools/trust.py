@@ -86,10 +86,24 @@ def _load(account: Account) -> dict:
 WATCHERS: list[Callable[[Account], None]] = []
 
 
-def _save(account: Account, found: dict) -> None:
-    account.vault.write_json(account.dir / FILE, {"dests": found})
+def _save(account: Account, found: dict, open_any: bool | None = None) -> None:
+    keep = open_any if open_any is not None else opens_any(account)
+    account.vault.write_json(account.dir / FILE, {"dests": found, **({"open_any": True} if keep else {})})
     for watcher in WATCHERS:
         watcher(account)
+
+
+def opens_any(account: Account) -> bool:
+    """Security's "Open websites to read without asking" (SPEC §5.7, 2026-12-03): no "Open site?" card for any
+    public site. Addresses sha put together with data in them still ask."""
+    path = account.dir / FILE
+    data = account.vault.read_json(path, None) if path.exists() else None
+    return isinstance(data, dict) and data.get("open_any") is True
+
+
+def set_opens_any(account: Account, on: bool) -> None:
+    """The person's own choice in Security: never a tool's or the model's."""
+    _save(account, _load(account), open_any=bool(on))
 
 
 def is_person(dest: str) -> bool:

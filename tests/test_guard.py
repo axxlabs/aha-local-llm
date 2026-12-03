@@ -99,3 +99,33 @@ def test_an_always_tick_names_what_it_covers():
     assert card(p)["always"] is True and card(p)["always_for"] == "fedex.com"
     p.always_for = ""
     assert "always_for" not in card(p)
+
+
+@pytest.mark.open_rule
+@pytest.mark.made_up_rule
+async def test_security_can_open_any_site_to_read_without_asking(accounts):
+    """SPEC §5.7, 2026-12-03: "Open websites to read without asking" in Security: no "Open site?" card, audited;
+    an address sha put together with data in it still asks; the person's choice survives other Security changes."""
+    from sha_local import actions
+    from sha_local.policy.gate import Action
+    from sha_local.tools import trust
+
+    acct = accounts.create("Test Person")
+    c = ctx(Decision(True, ["x"]))
+    c.account = acct
+    _, verdict, _ = await guard.open_address(c, "https://www.hartmanncapital.com/portfolio/forg3d", "fetch_url")
+    assert verdict.outcome == "card" and len(c.approvals.asked) == 1  # off: it asks
+
+    actions.set_opens_any(acct, True, via="security")
+    c = ctx(Decision(True, ["x"]))
+    c.account = acct
+    _, verdict, refused = await guard.open_address(c, "https://another-example.com/page", "fetch_url")
+    assert refused is None and verdict.outcome == "run" and verdict.why == "open_any" and c.approvals.asked == []
+    made_up = Action("open", site="example.org", url="https://example.org/find?name=Ana")
+    verdict = guard.check(c, made_up, "fetch_url")
+    assert verdict.why != "open_any"  # sha's own address with data in it: still its own rule
+
+    trust.set_level(acct, "site:example.com", "read")  # another Security change keeps the switch
+    assert trust.opens_any(acct)
+    actions.set_opens_any(acct, False, via="security")
+    assert not trust.opens_any(acct)

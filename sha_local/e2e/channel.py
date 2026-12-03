@@ -74,6 +74,11 @@ def trace(records: list[dict], seq: int, budget: int = REPLY_BYTES) -> list[dict
     return events
 
 
+def security_list(account: Account) -> dict:
+    """Security's list and its one switch (SPEC §5.7)."""
+    return {"t": "security", "items": trust.listing(account), "open_any": trust.opens_any(account)}
+
+
 def _cut(value, cap: int):
     if isinstance(value, str) and len(value) > cap:
         return value[:cap] + "…"
@@ -230,7 +235,7 @@ class Channel:
     def security_changed(self, account: Account) -> None:
         """Security changed (trust.WATCHERS: a card counted, a trust set, a link): every device of the person gets the
         list, so an open pane follows (SPEC §5.7)."""
-        self._spawn(self.to_devices(account, {"t": "security", "items": trust.listing(account)}))
+        self._spawn(self.to_devices(account, security_list(account)))
 
     def topic_changed(self, account: Account, entry: dict) -> None:
         """A topic's title, state or schedule changed (topics.WATCHERS): every device gets its `topic` item, which
@@ -634,13 +639,19 @@ class Channel:
             if ok and actions.set_trust(r.account, dest, level, via="security"):
                 return  # every device gets the list (security_changed)
             await r.reply({"t": "error", "code": "bad_value"})
+        if r.msg.get("t") == "security_open_any":  # "Open websites to read without asking"
+            on = r.msg.get("on")
+            if isinstance(on, bool):
+                actions.set_opens_any(r.account, on, via="security")
+                return  # every device gets the list (security_changed)
+            await r.reply({"t": "error", "code": "bad_value"})
         if r.msg.get("t") == "security_link":  # "Same person as…"; `to` "" undoes it
             dest, to = r.msg.get("dest"), r.msg.get("to")
             ok = isinstance(dest, str) and isinstance(to, str)
             if ok and actions.link_person(r.account, dest, to, via="security"):
                 return
             await r.reply({"t": "error", "code": "bad_value"})
-        await r.reply({"t": "security", "items": trust.listing(r.account)})
+        await r.reply(security_list(r.account))
 
     async def _seen(self, r: Request) -> None:
         """The person saw a topic up to an item on this device (SPEC §4.1 "Seen"): kept with the topic, and every
@@ -847,6 +858,7 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "security_request": Channel._security,
     "security_set": Channel._security,
     "security_link": Channel._security,
+    "security_open_any": Channel._security,
     "connections_request": Channel._connections,
     "email_disconnect": Channel._connections,
     "devices_request": Channel._devices,

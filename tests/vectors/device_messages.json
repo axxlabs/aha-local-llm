@@ -108,6 +108,9 @@
     ],
     "topic_halt": [
       "topic"
+    ],
+    "security_open_any": [
+      "on"
     ]
   },
   "computer": {
@@ -247,7 +250,8 @@
       "seq"
     ],
     "security": [
-      "items"
+      "items",
+      "open_any?"
     ],
     "search": [
       "id",
