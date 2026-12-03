@@ -400,7 +400,7 @@ async def test_a_search_is_googles_own_page_read_in_the_browser(two, config):
     result = await web.web_search({"query": "drive time"}, ctx)
     assert result.text.startswith("Google's results for “drive time”")
     assert "## 11 min (3.4 km)" in result.text and "[Directions](e6)" in result.text
-    assert "google.com" in ctx.task.opened_sites
+    assert not ctx.task.opened_hosts  # a search opens nothing: no Google host is vouched for (SHA-02)
 
 
 async def test_search_shows_each_emails_labels(google, two, config):

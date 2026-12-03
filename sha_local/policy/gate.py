@@ -44,7 +44,7 @@ class Facts:
     """What the harness itself knows about the task, never the model's words."""
 
     shown: set[tuple] = field(default_factory=set)  # addresses shown to the task (addresses.key)
-    opened: set[str] = field(default_factory=set)  # sites opened in the task
+    opened: set[str] = field(default_factory=set)  # hosts opened in the task, "www." left off
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ def opening(a: Action, f: Facts) -> Verdict:
     written = addresses.made_up(a.url, f.shown)
     if written and addresses.carries_data(a.url):
         return Verdict("card", "made_up", written=True)
-    if a.site in f.opened:
+    if a.host and a.host in f.opened:
         return Verdict("run", written=written)
     return Verdict("card", "open", written=written)
 

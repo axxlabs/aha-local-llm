@@ -66,7 +66,9 @@ class TaskState:
     """What tools may remember during one run: a request the person made, or a topic's wakeup (`ctx.task` in the
     tools). "Task" alone, elsewhere, means one of those runs."""
 
-    opened_sites: set[str] = field(default_factory=set)  # sites opened in the task (SPEC §5.2)
+    # hosts opened in the task, "www." left off (SPEC §5.2): per host, so one opened page on a shared host
+    # (a.github.io) or one of Google's doesn't vouch for every other one there (SHA-02)
+    opened_hosts: set[str] = field(default_factory=set)
     last_snapshot: str = ""  # the latest page snapshot, to label approvals from the page itself
     page_url: str = ""  # the current page's address, from the browser
     ref_lines: dict[str, str] = field(default_factory=dict)  # elements seen on the current page: ref → its line

@@ -12,7 +12,7 @@ import trafilatura
 from .. import RELEASE_NUMBER
 from ..approvals import Field
 from ..policy.gate import Action, explain
-from ..policy.urls import check_url, resolves_publicly
+from ..policy.urls import check_url, host_of, resolves_publicly
 from . import guard
 from .registry import Registry, Tool, ToolContext, ToolResult, params, string
 
@@ -69,8 +69,8 @@ async def web_search(args: dict, ctx: ToolContext) -> ToolResult:
 
     url = google_url(query)
     result = await call_with_snapshot(ctx.browser, "browser_navigate", {"url": url}, ctx)
-    if not result.error:
-        guard.opened(ctx, url)
+    # A search opens nothing: Google's results page is shown, but google.com doesn't count as opened, or every
+    # Google host (an attacker's Apps Script) would open without a card after any search (SHA-02)
     result.text = f"Google's results for “{query}” (its answer box, when it has one, comes first):\n{result.text}"
     return result
 
@@ -114,12 +114,12 @@ async def read_with_browser(url: str, ctx: ToolContext, why: str) -> ToolResult:
     annotate(ctx, result)  # a sign-in form or a human check on it is said here too (SPEC §3.4)
     status = http_status(result.text)
     if ctx.task.challenge_page:  # an "are you human?" check: the person can do it on a card (SPEC §3.4)
-        ctx.task.opened_sites.add(check_url(url)[0] or "")
+        ctx.task.opened_hosts.add(host_of(url))
         return result
     if result.error or (status and status >= 400):
         also = f"answered HTTP {status} to the browser too" if status else "and the browser failed too"
         return ToolResult(f"Couldn't read {url}: {why}, {also}. {CANT_TELL}", error=True)
-    ctx.task.opened_sites.add(check_url(url)[0] or "")
+    ctx.task.opened_hosts.add(host_of(url))
     for_model(ctx, result)
     result.text = f"(Read with the browser because {why}.)\n{result.text}"
     return result

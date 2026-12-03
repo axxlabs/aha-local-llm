@@ -22,7 +22,7 @@ from ..policy import addresses, chats
 from ..policy.browser import open_action
 from ..policy.chats import user_driven
 from ..policy.gate import Action, Facts, Verdict, decide, explain
-from ..policy.urls import check_url
+from ..policy.urls import check_url, host_of
 from . import trust
 from .registry import ToolContext, ToolResult
 
@@ -32,7 +32,7 @@ MESSAGE_FOLLOWS = "They sent a new message instead: read it before you go on."
 
 
 def facts(ctx: ToolContext) -> Facts:
-    return Facts(shown=ctx.task.seen_urls, opened=ctx.task.opened_sites)
+    return Facts(shown=ctx.task.seen_urls, opened=ctx.task.opened_hosts)
 
 
 def allow_key(action: Action) -> str:
@@ -215,6 +215,6 @@ def opened(ctx: ToolContext, url: str) -> None:
     the address as shown, so neither asks again (SPEC §5.2)."""
     site, _ = check_url(url)
     if site:
-        ctx.task.opened_sites.add(site)
+        ctx.task.opened_hosts.add(host_of(url))
     if k := addresses.key(url):
         ctx.task.seen_urls.add(k)

@@ -79,7 +79,7 @@ async def test_an_address_the_model_wrote_opens_only_if_it_is_valid(accounts, co
     approvals = FakeApprovals()  # declines
     ctx = ctx_for(fe, config, approvals)
     ctx.browser = Session()
-    ctx.task.opened_sites.add("fedex.com")
+    ctx.task.opened_hosts.add("fedex.com")
     for url, expected in (
         ("https://www.fedex.com/en-gb/tracking", "https://www.fedex.com/en-gb/tracking"),
         ("https://www.fedex.com/en-gb/missing", "Not opened: https://www.fedex.com/en-gb/missing"),
@@ -122,7 +122,7 @@ async def test_fetch_url_keeps_an_address_it_wrote_only_if_it_is_valid(accounts,
         return ToolResult("The page returned HTTP 404.", error=True) if "missing" in url else ToolResult("Page")
 
     monkeypatch.setattr(web, "read", read)
-    ctx.task.opened_sites.add("shop.example")
+    ctx.task.opened_hosts.add("shop.example")
     assert (await web.fetch_url({"url": "https://shop.example/foil"}, ctx)).text == "Page"
     result = await web.fetch_url({"url": "https://shop.example/missing"}, ctx)
     assert result.error and result.text.startswith("Not opened: https://shop.example/missing")
