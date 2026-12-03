@@ -224,3 +224,29 @@ def test_init_writes_the_update_choice(tmp_path):
     raw = tomllib.loads(settings_toml(cli.UPDATES["notify"]))
     assert raw["update"] == {"auto": False, "check": True}
     assert tomllib.loads(settings_toml())["update"] == {"auto": True, "check": True}
+
+
+def test_putting_data_back_never_puts_a_ratchet_back(tmp_path):
+    """SHA-13: a restore keeps every device's file as it is now (its ratchet), so no message key is used twice;
+    a device paired since stays, one removed since stays removed; everything else is the backup's."""
+    from sha_local import update
+
+    data = tmp_path / "data"
+    dev = data / "accounts" / "a1" / "devices"
+    dev.mkdir(parents=True)
+    (data / "accounts" / "a1" / "memory.json").write_text("before")
+    (dev / "phone.json").write_text("ratchet at 5")
+    (dev / "removed-later.json").write_text("old")
+    import tarfile
+
+    archive = tmp_path / "b.tar"
+    with tarfile.open(archive, "w") as tar:
+        tar.add(data, arcname="data")
+    (data / "accounts" / "a1" / "memory.json").write_text("after")
+    (dev / "phone.json").write_text("ratchet at 9")
+    (dev / "removed-later.json").unlink()
+    (dev / "new-tablet.json").write_text("paired after")
+    update.restore(data, archive)
+    assert (data / "accounts" / "a1" / "memory.json").read_text() == "before"
+    assert sorted(p.name for p in dev.iterdir()) == ["new-tablet.json", "phone.json"]
+    assert (dev / "phone.json").read_text() == "ratchet at 9"
