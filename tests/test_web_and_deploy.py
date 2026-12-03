@@ -327,3 +327,47 @@ def test_the_model_runs_on_the_gpu_or_the_cpu(tmp_path, monkeypatch):
     path.write_text(text.replace('device = "cpu"', 'device = "tpu"'))
     with pytest.raises(ValueError, match="gpu"):
         Config.load(path)
+
+
+async def test_show_image_sends_a_web_image_to_the_chat_and_nothing_else(ctx, monkeypatch):
+    """show_image (SPEC §3.4): through the same checks as fetch_url; a real image goes to the chat as a JPEG of at
+    most 1600 px with its caption; a page or a private address sends nothing."""
+    import base64
+    import io
+
+    from PIL import Image as Pil
+
+    sent = []
+
+    async def send(caption, image):
+        sent.append((caption, image))
+
+    ctx.send = send
+    png = io.BytesIO()
+    Pil.new("RGB", (2000, 1000), (200, 120, 40)).save(png, "PNG")
+
+    async def public(host):
+        return True
+
+    bodies = {
+        "https://images.example.com/hotel.png": ("image/png", png.getvalue()),
+        "https://example.com/page": ("text/html", b"<html><body>a page</body></html>"),
+    }
+
+    async def once(url):
+        ctype, body = bodies[url]
+        return web.Fetched(url, 200, ctype, body, None)
+
+    monkeypatch.setattr(web, "resolves_publicly", public)
+    monkeypatch.setattr(web, "get_once", once)
+    r = await web.show_image({"url": "https://images.example.com/hotel.png", "caption": "The fictional hotel"}, ctx)
+    assert not r.error and len(sent) == 1
+    caption, image = sent[0]
+    assert caption == "The fictional hotel" and image.mime == "image/jpeg"
+    with Pil.open(io.BytesIO(base64.b64decode(image.b64))) as got:
+        assert max(got.size) == 1600
+
+    r = await web.show_image({"url": "https://example.com/page"}, ctx)
+    assert r.error and "isn't an image" in r.text and len(sent) == 1
+    r = await web.show_image({"url": "http://192.168.1.1/cam.jpg"}, ctx)
+    assert r.error and r.text.startswith("Blocked") and len(sent) == 1

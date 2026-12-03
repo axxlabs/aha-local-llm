@@ -125,21 +125,62 @@ async def read_with_browser(url: str, ctx: ToolContext, why: str) -> ToolResult:
     return result
 
 
-async def read(url: str, ctx: ToolContext) -> ToolResult:
-    """An address that passed the gate, read: plain HTTP first, the browser when the site needs one."""
+async def get_public(url: str) -> tuple[Fetched | None, ToolResult | None]:
+    """An address that passed the gate, fetched: every hop of a redirect checked again, public addresses only
+    (SPEC §5.2). The response, or the result to return instead."""
     page = None
     for _ in range(MAX_REDIRECTS + 1):
         _, why = check_url(url)
         if why:
-            return guard.blocked(why)
+            return None, guard.blocked(why)
         if not await resolves_publicly(urlsplit(url).hostname or ""):
-            return guard.blocked("that name doesn't resolve to a public address")
+            return None, guard.blocked("that name doesn't resolve to a public address")
         page = await get_once(url)
         if page.redirect is None:
-            break
+            return page, None
         url = page.redirect  # checked again at the top of the loop
-    if page is None or page.redirect is not None:
-        return ToolResult("Too many redirects.", error=True)
+    return None, ToolResult("Too many redirects.", error=True)
+
+
+async def show_image(args: dict, ctx: ToolContext) -> ToolResult:
+    """An image from the web, by its address, sent to the person's chat as a picture (SPEC §3.4, 2026-12-03: it said
+    "let me show images" with no way to): through the gate like any address, fetched by the computer, decoded and
+    sent as a JPEG of at most 1600 px. Nothing of the person's goes out."""
+    from ..documents import image
+
+    if ctx.send is None:
+        return ToolResult("The chat isn't available right now.", error=True)
+    url = str(args.get("url", "")).strip()
+    url, verdict, refused = await guard.open_address(ctx, url, "show_image")
+    if refused:
+        return refused
+    page, refused = await get_public(url)
+    if refused:
+        return refused
+    assert page is not None
+    if page.status >= 400:
+        return guard.unless_valid(verdict, url, ToolResult(f"The address returned HTTP {page.status}.", error=True))
+    if len(page.body) > MAX_PAGE_BYTES:
+        return ToolResult("That image is too large to send.", error=True)
+    picture = image(page.body)
+    if picture is None:
+        return ToolResult(
+            f"{page.url} isn't an image ({page.ctype or 'unknown type'}). Use the image's own address, or "
+            "show_screenshot for a page.",
+            error=True,
+        )
+    guard.opened(ctx, url)
+    caption = " ".join(str(args.get("caption", "") or "").split())[:300]
+    await ctx.send(caption, picture)
+    return ToolResult("Sent the image to the person's chat. Carry on; don't describe it unless they ask.")
+
+
+async def read(url: str, ctx: ToolContext) -> ToolResult:
+    """An address that passed the gate, read: plain HTTP first, the browser when the site needs one."""
+    page, refused = await get_public(url)
+    if refused:
+        return refused
+    assert page is not None
     if page.status in BLOCKED_STATUSES:
         return await read_with_browser(url, ctx, f"the site refused a simple request (HTTP {page.status})")
     if page.status >= 400:
@@ -176,5 +217,14 @@ def register(reg: Registry) -> None:
             "numbers on the actual page.",
             params(["url"], url=string("The page's full http(s) address")),
             fetch_url,
+        )
+    )
+    reg.add(
+        Tool(
+            "show_image",
+            "Send the user an image from the web in the chat, by the image's own address (a product, a place, a "
+            "photo found while browsing). A whole page: show_screenshot.",
+            params(["url"], url=string("The image's full http(s) address"), caption=string("A short caption")),
+            show_image,
         )
     )
