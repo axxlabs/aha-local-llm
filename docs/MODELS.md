@@ -35,7 +35,7 @@ What was learnt, for choosing the models for other cards:
 
 Add a section to `deploy/models.ini` (llama.cpp's router presets; a smaller card may need a shorter context
 `c`, or an 8-bit KV cache), an entry with the same name in `MODELS` in `sha_local/models.py` (its note says which
-card it's best for), its files (model, then vision file) under the same name in `MODEL_FILES` in `sha_local/cli.py`
+card it's best for), its files (model, then vision file) under the same name in `MODEL_FILES` in `sha_local/cli.py`, at a fixed revision (`resolve/<commit>/`, never `main`) with each file's SHA-256 in `FILE_SHA256` (downloads and `sha doctor` check it)
 (a test checks that the three agree), and, if it needs one, a prompt file
 `sha_local/prompts/models/<name>.md`. Then `sha install && sha restart`. Keep a vision projector (`mmproj`):
 approvals and pages are read from screenshots.

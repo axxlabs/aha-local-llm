@@ -224,6 +224,8 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
     assert set(MODELS) == set(cli.MODEL_FILES) == set(ini.sections()) - {"*"}
     for model, files in cli.MODEL_FILES.items():
         assert [Path(ini[model]["model"]).name, Path(ini[model]["mmproj"]).name] == list(files)  # and a vision file
+        for name, url in files.items():  # a fixed revision and a hash for every file (SHA-10)
+            assert "/resolve/main/" not in url and re.fullmatch(r"[0-9a-f]{64}", cli.FILE_SHA256[name])
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path)
     only_default = cli.render_models_ini(config)
     assert "[*]" not in only_default or "fit = on" in only_default  # the shared settings stay
@@ -247,6 +249,8 @@ def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, caps
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path / "m")
     monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls, path: config))
     monkeypatch.setattr(cli, "MODELS_INI", tmp_path / "models.ini")
+    empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"  # the fake download's (no bytes)
+    monkeypatch.setattr(cli, "FILE_SHA256", dict.fromkeys(cli.FILE_SHA256, empty))
     got: list[str] = []
     monkeypatch.setattr(
         cli.subprocess, "run", lambda cmd, check: (got.append(cmd[-1].rsplit("/", 1)[-1]), Path(cmd[5]).touch())
@@ -371,3 +375,21 @@ async def test_show_image_sends_a_web_image_to_the_chat_and_nothing_else(ctx, mo
     assert r.error and "isn't an image" in r.text and len(sent) == 1
     r = await web.show_image({"url": "http://192.168.1.1/cam.jpg"}, ctx)
     assert r.error and r.text.startswith("Blocked") and len(sent) == 1
+
+
+def test_a_model_file_counts_only_when_its_hash_is_the_releases(tmp_path, monkeypatch):
+    """SHA-10: a file whose SHA-256 isn't the one the (signed) release names is refused; a checked one is
+    remembered by a stamp, so doctor doesn't hash 23 GB every time, and a changed file is checked again."""
+    import hashlib
+
+    from sha_local import cli
+
+    f = tmp_path / "m.gguf"
+    f.write_bytes(b"the real model")
+    monkeypatch.setitem(cli.FILE_SHA256, "m.gguf", hashlib.sha256(b"the real model").hexdigest())
+    assert cli.file_ok(f) and (tmp_path / "m.gguf.sha256").exists()
+    assert cli.file_ok(f)  # from the stamp
+    f.write_bytes(b"a swapped model!")
+    assert not cli.file_ok(f)
+    f.unlink()
+    assert not cli.file_ok(f)

@@ -49,7 +49,13 @@ AGENT_IMAGE = "localhost/sha-agent:latest"
 DATA_KEY_CRED = KEY_DIR / "data-key.cred"
 USER_CREDS = HOME_CONFIG.parent  # where installs before release 4 sealed them, with `systemd-creds --user`
 MODELS_INI = HOME_CONFIG.parent / "models.ini"  # deploy/models.ini with the presets whose files are here (SPEC §3.2)
-QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/main"
+# Model files at a fixed revision of their repository, never a moving branch, and checked against these hashes
+# after download (SHA-10): the release that names them is signed, so the files are as good as signed too.
+QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c"
+FILE_SHA256 = {
+    "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
+    "Qwen3.6-35B-A3B-mmproj-F16.gguf": "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f",
+}
 MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision projector (SPEC §3.2)
     "qwen3.6-35b": {
         "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
@@ -919,8 +925,8 @@ def cmd_doctor(a) -> None:
     else:
         print("ok   the model runs on the CPU ([models] device = cpu): slower replies")
     model, vision = model_files(config)
-    check(f"model {model.name}", model.exists(), "sha models download")
-    check("vision file", vision.exists(), "sha models download")
+    check(f"model {model.name}", file_ok(model), "sha models download (missing, or not the file this release names)")
+    check("vision file", file_ok(vision), "sha models download (missing, or not the file this release names)")
     check("units installed", all((QUADLET_DIR / u).exists() for u in UNITS), "sha install")
     installed = BROWSER_CONFIG.read_text() if BROWSER_CONFIG.exists() else ""
     check(
@@ -963,16 +969,45 @@ def model_files(config: Config, model: str | None = None) -> dict[Path, str]:
     return {config.models_dir / name: url for name, url in MODEL_FILES[model].items()}
 
 
+def file_ok(path: Path) -> bool:
+    """The file is the one this release names (FILE_SHA256). Hashing 23 GB takes a minute, so a stamp beside it
+    remembers a file already checked, by its size and change time."""
+    want = FILE_SHA256[path.name]
+    if not path.exists():
+        return False
+    st = path.stat()
+    mark = f"{want} {st.st_size} {st.st_mtime_ns}"
+    stamp = path.with_name(path.name + ".sha256")
+    if stamp.exists() and stamp.read_text().strip() == mark:
+        return True
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 24):
+            h.update(chunk)
+    if h.hexdigest() != want:
+        return False
+    stamp.write_text(mark + "\n")
+    return True
+
+
 def cmd_models(a) -> None:
     config = Config.load(HOME_CONFIG)
     model = a.model or config.llm_model
     config.models_dir.mkdir(parents=True, exist_ok=True)
     for target, url in model_files(config, model).items():
         if target.exists():
-            print(f"have {target.name}")
-            continue
+            print(f"checking {target.name}…", flush=True)
+            if file_ok(target):
+                print(f"have {target.name}")
+                continue
+            die(f"{target} isn't the file this release names (its SHA-256 differs). Delete it and run this again.")
         print(f"downloading {target.name}…")
-        subprocess.run(["curl", "-fL", "-C", "-", "-o", str(target), url], check=True)
+        part = target.with_name(target.name + ".part")
+        subprocess.run(["curl", "-fL", "-C", "-", "-o", str(part), url], check=True)
+        part.rename(target)
+        if not file_ok(target):
+            target.unlink()
+            die(f"{target.name} downloaded, but it isn't the file this release names (its SHA-256 differs); deleted.")
     if model != config.llm_model or not MODELS_INI.exists() or MODELS_INI.read_text() != render_models_ini(config):
         print("Then `sha install` and `sha restart`: the model server offers it after that.")
 
