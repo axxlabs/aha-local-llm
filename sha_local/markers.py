@@ -13,6 +13,7 @@ are the only ones there are.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # Each: a pattern for the marker, however it's spaced or cased, and what it becomes.
 _MARKERS = [
@@ -24,7 +25,38 @@ _MARKERS = [
 ]
 
 
+# Look-alikes a model reads as the marker's letters (SHA-16): invisible characters dropped, full-width and other
+# compatibility forms folded (NFKC, one character at a time), and the Cyrillic and Greek letters that look Latin.
+_INVISIBLE = set(
+    "\u00ad\u034f\u061c\u115f\u1160\u180e\u200b\u200c\u200d\u200e\u200f\u2060\u2061\u2062\u2063\u2064\ufeff"
+)
+_LOOKALIKE = str.maketrans(
+    "аеорсуххіјѕԁһкмнтвАЕОРСУХІЈЅКМНТВαεορτυνικΑΕΟΡΤΥΝΙΚΜΗΒ",
+    "aeopcyxxijsdhkmhtbAEOPCYXIJSKMHTBaeoptuvikAEOPTYNIKMHB",
+)
+
+
+def _shadow(text: str) -> tuple[str, list[int]]:
+    """The text as its marker letters read, and for each of its characters, where it came from in `text`."""
+    out: list[str] = []
+    origin: list[int] = []
+    for i, ch in enumerate(text):
+        if ch in _INVISIBLE:
+            continue
+        folded = unicodedata.normalize("NFKC", ch).translate(_LOOKALIKE) if ord(ch) > 127 else ch
+        out.append(folded)
+        origin.extend([i] * len(folded))
+    return "".join(out), origin
+
+
 def neutralise(text: str) -> str:
+    """Every marker the text carries, however it's written, rewritten where it stands; the rest left as it is."""
+    shadow, origin = _shadow(text)
+    spans: list[tuple[int, int, str]] = []
     for pattern, replacement in _MARKERS:
-        text = pattern.sub(replacement, text)
+        for m in pattern.finditer(shadow):
+            if m.end() > m.start():
+                spans.append((origin[m.start()], origin[m.end() - 1] + 1, m.expand(replacement)))
+    for start, end, new in sorted(spans, reverse=True):
+        text = text[:start] + new + text[end:]
     return text
