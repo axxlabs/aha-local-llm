@@ -61,7 +61,7 @@ class AgentOut(Protocol):
         run: str = "",
         replies: list[str] | None = None,
     ) -> None: ...
-    async def steps(self, account: Account) -> None: ...  # the request's Details line (SPEC §7.4 "Details")
+    async def steps(self, account: Account, check: bool = False) -> None: ...  # its Details line (SPEC §7.4)
     async def act(self, account: Account, text: str) -> None: ...  # one thing a request did, as it happens
     async def note(self, account: Account, text: str) -> None: ...  # the harness telling the person (SPEC §4.1)
     async def step(self, account: Account, event: dict) -> None: ...  # one of its records, as it happens
@@ -552,7 +552,7 @@ class Agent:
     ) -> None:
         """`review`: the topic's own run after a wakeup (REVIEW): quiet, its answer neither shown nor kept."""
         sent_before = self.session(account).sent
-        quiet = job is not None or review  # no "working…", no Details line; its ✓ lines and cards still show
+        quiet = job is not None or review  # no "working…"; its ✓ lines, cards and Check details still show
         record: list[str] = []  # what it changed, kept with its answer (SPEC §4 "What a request did")
         steps: list[dict] = []  # its thinking and tool calls, kept with its answer too (SPEC §4 "Request details")
         report: dict = {}  # a background check's check_result: {"outcome", "message"} (SPEC §3.4)
@@ -720,17 +720,15 @@ class Agent:
         async def record(entry: dict) -> None:
             """The task's transcript: what the person typed on a sign-in card never shows (SPEC §5.8). Each record
             also goes to the app as it happens, under one Details line for the request (SPEC §7.4 "Details"); a
-            background check is quiet."""
+            background check's too, as its "Check details" (2026-12-03)."""
             nonlocal steps_shown
             entry = redacted(entry, ctx.task.secrets)
             account.transcript(entry)
             if steps is not None and (step := turn_step(entry)):
                 steps.append(step)
-            if quiet:
-                return
             if not steps_shown:
                 steps_shown = True
-                await self.out.steps(account)
+                await self.out.steps(account, check=quiet)
             await self.out.step(account, entry)
 
         # A link the person sent is theirs, not the model's. A check's text is its task's instructions, which the

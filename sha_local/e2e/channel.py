@@ -237,10 +237,10 @@ class Channel:
         replaces the one before it (SPEC §4.1, §6.5)."""
         self._spawn(self.publish(account, {"t": "topic", **topics.for_app(entry)}))
 
-    async def steps(self, account: Account) -> None:
+    async def steps(self, account: Account, check: bool = False) -> None:
         """The request's Details line (SPEC §7.4 "Details"): a chat item, no push, once per task, where its work
         starts. Its records come live (`step`); expanded later, the app asks for them (`trace_request`)."""
-        await self.publish(account, {"t": "steps", "task": TASK.get() or ""})
+        await self.publish(account, {"t": "steps", "task": TASK.get() or "", **({"check": True} if check else {})})
 
     async def step(self, account: Account, event: dict) -> None:
         """One record of the task as it happens, for its Details line (SPEC §7.4): outside the chat items, since

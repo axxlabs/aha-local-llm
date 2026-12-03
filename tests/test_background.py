@@ -110,7 +110,8 @@ async def test_wakeups_wait_for_idle_and_a_quiet_one_leaves_only_its_action_line
     review = str(llm.requests[2]["messages"])
     assert "Tell me when Sam answers about Saturday" in review  # the review has the topic's history
     assert "this topic's check just reported waiting: no reply from Sam yet" in review
-    assert chat.acts and chat.details == 0  # only its ✓ lines show
+    # its ✓ lines and one "Check details" line per check, no message (2026-12-03: every check has its Details)
+    assert chat.acts and chat.details == chat.checks and chat.checks >= 1
     s = topics.get(fe, n)["schedule"]
     assert "last" not in s and s["checks"] == 1  # no note kept for the next
     assert s["next"] == pytest.approx(time.time() + 15 * 60, abs=5)

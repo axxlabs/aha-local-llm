@@ -210,7 +210,8 @@
       "seq",
       "ts",
       "task",
-      "topic?"
+      "topic?",
+      "check?"
     ],
     "step": [
       "task",

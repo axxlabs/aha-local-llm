@@ -115,6 +115,7 @@ class Chat:
         self.tools: list[str] = []  # the tools' labels its Details line shows, as they happened (SPEC §7.4)
         self.events: list[dict] = []  # the records sent live, for the Details line
         self.details = 0  # Details lines
+        self.checks = 0  # of them, a background check's
 
     async def message(self, account, text, image=None, run="", replies=None) -> None:
         self.order.append(("msg", text))
@@ -138,8 +139,9 @@ class Chat:
     async def note(self, account, text) -> None:
         self.order.append(("note", text))
 
-    async def steps(self, account) -> None:
+    async def steps(self, account, check=False) -> None:
         self.details += 1
+        self.checks += int(check)
 
     async def step(self, account, event) -> None:
         self.events.append(event)
