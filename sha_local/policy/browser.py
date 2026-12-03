@@ -87,6 +87,26 @@ POST_BOX = re.compile(
     r"was\s+gibt['’]?s\s+neues|beitrag\s+(erstellen|teilen)|quoi\s+de\s+neuf|qué\s+está\s+pasando",
     re.I,
 )
+# A button that commits something in the person's name when clicked (2026-12-03): paying, ordering, booking,
+# confirming, sending, posting, deleting, cancelling, granting access. Told by the page's own label, at its start.
+# A click on it is an action on the site, like typing there: a card unless the site is trusted to write.
+COMMIT_BUTTON = re.compile(
+    r"^\W*(pay\b|place\s+(my\s+|your\s+)?order|buy\b|purchase|complete\s+(purchase|order|booking|payment)|confirm\b|"
+    r"book(?=\W*$|\s+(now|it|this|that|these|a|an|the|my|your|our|table|room|seats?|appointment|tickets?|comment|reply|update|message)\b)|reserve(?=\W*$|\s+(now|it|this|that|these|a|an|the|my|your|our|table|room|seats?|appointment|tickets?|comment|reply|update|message)\b)|submit\b|send\b|post(?=\W*$|\s+(now|it|this|that|these|a|an|the|my|your|our|table|room|seats?|appointment|tickets?|comment|reply|update|message)\b)|publish|"
+    r"delete\b|cancel\s+(my\s+)?(booking|order|reservation|"
+    r"subscription|account|plan)|close\s+(my\s+)?account|unsubscribe|allow\b|authori[sz]e|grant\b|approve\b|"
+    r"accept\s+(the\s+)?(invitation|invite|offer|terms)|transfer\b|donate|subscribe\b|"
+    r"pagar|comprar|confirmar|enviar|publicar|excluir|apagar|reservar|bezahlen|kaufen|bestellen|senden|löschen|"
+    r"payer|acheter|commander|envoyer|supprimer|réserver)",
+    re.I,
+)
+
+
+def commits(label: str) -> bool:
+    """The page's own label of a button says clicking it commits something ("Pay now", "Confirm booking")."""
+    return bool(label) and bool(COMMIT_BUTTON.search(label))
+
+
 SEARCH_BOX = re.compile(r"\bsearch\b|\bpesquis|\bbusca|\bbuscar\b|\bsuche\b|\brecherch", re.I)
 
 
@@ -230,6 +250,8 @@ def classify(name: str, args: dict, page_site: str = "", labels: list[str] | Non
         if labels is not None and search_box(name, labels):
             return Action("type", page_site, what="search_box")
         return Action("type", page_site)
+    if name == "browser_click" and labels and commits(labels[0]):
+        return Action("other", page_site, what="commit")
     if name in AUTO or name == "browser_tabs":
         return Action("read")
     return Action("other", page_site)
@@ -252,6 +274,8 @@ class Form:
         """The approved values, placed back into the tool's arguments."""
         if name in TYPING:
             return TYPING[name].apply(args, values)
+        if name == "browser_click":  # nothing on its card to change
+            return args
         return json.loads(values[0])
 
 
@@ -271,4 +295,7 @@ def form_for(name: str, args: dict, site: str, signer: str = "", chat: str = "",
             if chat and not post:  # last, so the edited values still map to the call's fields in order
                 form.fields.append(Field("To", chat, "info"))
         return form
+    if name == "browser_click":
+        label = str(args.get("element", "")).strip() or "this"
+        return Form(f"Click “{label}”{where}?", [Field("Button", label, "info")])
     return Form(f"Run “{name}”{where}?", [Field("Arguments", json.dumps(args, ensure_ascii=False))])

@@ -73,6 +73,8 @@ def decide(a: Action, f: Facts) -> Verdict:
         return opening(a, f)
     if a.kind == "read":
         return Verdict("run")
+    if a.kind == "other" and a.what == "commit":
+        return Verdict("card", "commit")
     if a.kind == "type":
         return Verdict("card", "type")
     return Verdict("card", "other")  # not classified yet
@@ -111,6 +113,8 @@ WHY = {
     "read, and sites already opened in this task, don't ask." + TRUST_HINT,
     "made_up": "sha wrote this address itself (it isn't a link it read or one you sent), and everything after the "
     "site's name goes to {site} when it opens: that's the data shown here. So it's shown to you first.",
+    "commit": "This button pays, books, sends, deletes or grants something in your name on {site}, so it's shown "
+    "to you first." + TRUST_HINT,
     "other": "sha doesn't know yet whether this action sends anything out, so it asks first.",
 }
 

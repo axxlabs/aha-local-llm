@@ -122,6 +122,8 @@ async def open_chat(session, site: str, ref: str = "") -> tuple[str, str]:
 
 def labels_of(name: str, args: dict, ctx: ToolContext) -> list[str]:
     """The page's own labels of the elements a typing call targets, from the latest snapshot."""
+    if name == "browser_click":  # what it clicks: a button that commits something asks (policy/browser.py)
+        return [element_label(ctx.task.last_snapshot, str(args.get("target", "")))]
     spec = TYPING.get(name)
     return [element_label(ctx.task.last_snapshot, ref) for ref in spec.targets(args)] if spec else []
 
@@ -130,7 +132,7 @@ def labelled(name: str, args: dict, ctx: ToolContext) -> dict:
     """Replace the model's element descriptions with the page's own labels, for the approval."""
     snap = ctx.task.last_snapshot
     out = dict(args)
-    if name in ("browser_type", "browser_select_option") and (
+    if name in ("browser_type", "browser_select_option", "browser_click") and (
         label := element_label(snap, str(args.get("target", "")))
     ):
         out["element"] = label
@@ -158,7 +160,7 @@ def make_handler(name: str):
             action = open_action(url)
             return await ran(session, name, {**args, "url": url}, action, ctx, verdict)
         site = host = ""
-        if classify(name, args).kind in ("type", "other"):
+        if classify(name, args, "", labels_of(name, args, ctx)).kind in ("type", "other", "send"):
             try:
                 site, host = await current_place(session)  # the browser's own address, never the model's
             except Exception:

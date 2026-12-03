@@ -21,6 +21,7 @@ def test_every_card_says_why_in_code():
         (Action("open", "x.com", "https://x.com/"), plain, "open"),
         (Action("open", "x.com", "https://x.com/a?d=1"), plain, "made_up"),
         (Action("other", "x.com"), plain, "other"),
+        (Action("other", "x.com", what="commit"), plain, "commit"),
     ]
     for action, facts, why in cases:
         verdict = decide(action, facts)
