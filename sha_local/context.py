@@ -223,7 +223,48 @@ def prompt_record(msgs: list[dict], task_len: int, tools: list[str]) -> dict:
         parts.append({"label": label, "text": text})
     for p in parts:
         p.setdefault("chars", len(p["text"]))
-    return {"kind": "prompt", "messages": parts, "tools": tools, "tokens": estimate(msgs)}
+    return {"kind": "prompt", "messages": _sections(parts), "tools": tools, "tokens": estimate(msgs)}
+
+
+_ALONE = ("System prompt", "Context", "Cut here", "sha's notes on this topic", "This message")
+
+
+def _sections(parts: list[dict]) -> list[dict]:
+    """The topic's messages grouped around the cut, so the prompt's shape shows at a glance (2026-12-03: one part per
+    message and tool call buried "Cut here" among ~150 others): first exchange, cut, latest messages."""
+    cut = any(p["label"] == "Cut here" for p in parts)
+    out: list[dict] = []
+    group: list[dict] = []
+    seen_cut = seen_message = False
+
+    def close() -> None:
+        if not group:
+            return
+        name = (
+            "This request's steps"
+            if seen_message
+            else "The topic's latest messages"
+            if seen_cut
+            else "The topic's first exchange"
+            if cut
+            else "The topic so far"
+        )
+        text = "\n\n".join(f"[{p['label']}]\n{p['text']}" for p in group)
+        n = sum(p["label"] in ("You", "This request") for p in group)
+        label = f"{name} ({n} message{'s' if n != 1 else ''} from the person)"
+        out.append({"label": label, "text": text, "chars": len(text)})
+        group.clear()
+
+    for p in parts:
+        if p["label"].startswith(_ALONE):
+            close()
+            seen_cut = seen_cut or p["label"] == "Cut here"
+            out.append(p)
+            seen_message = seen_message or p["label"] == "This message"
+        else:
+            group.append(p)
+    close()
+    return out
 
 
 MAX_RECORD = 40  # lines of a request's record kept: the latest

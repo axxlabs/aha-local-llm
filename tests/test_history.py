@@ -349,8 +349,13 @@ def test_the_prompt_in_details_says_what_was_in_view_cut_and_remembered(accounts
     assert labels[0].startswith("System prompt") and view["messages"][0]["text"] == ""
     assert view["messages"][0]["chars"] > 0
     assert labels[1].startswith("Context") and "<context>" in view["messages"][1]["text"]
-    assert labels[2:4] == ["You", "sha"]  # the first exchange
-    assert "Cut here" in labels and labels[labels.index("Cut here") + 1] == "You"
-    assert labels[-2:] == ["sha's notes on this topic (memory)", "This message"]
+    # sections, so the cut shows at a glance (2026-12-03): first exchange, cut, latest, notes, this message
+    assert labels[2:5] == [
+        "The topic's first exchange (1 message from the person)",
+        "Cut here",
+        labels[4],
+    ] and labels[4].startswith("The topic's latest messages (")
+    assert "[You]\nask 0" in view["messages"][2]["text"] and "[sha]\nanswer 0" in view["messages"][2]["text"]
+    assert labels[-2:] == ["sha's notes on this topic (memory)", "This message"] and len(labels) == 7
     assert "Alfama" in view["messages"][-2]["text"] and view["messages"][-1]["text"] == "and the hotel?"
     assert view["tools"] == ["web_search", "topic_read"] and view["tokens"] > 10_000
