@@ -13,6 +13,38 @@ TWO_LEVEL_SUFFIXES = {"co", "com", "org", "net", "gov", "edu", "ac", "or", "ne",
 LOCAL_SUFFIXES = (".local", ".localhost", ".internal", ".lan", ".home", ".arpa")
 
 
+def numeric_last_label(host: str) -> bool:
+    """WHATWG URL: a host whose last label is a number (decimal, or 0x hex) is an IPv4 address, however short."""
+    last = host.rstrip(".").rsplit(".", 1)[-1]
+    return bool(last) and (last.isdigit() or (last[:2] == "0x" and all(c in "0123456789abcdef" for c in last[2:])))
+
+
+def whatwg_ipv4(host: str) -> ipaddress.IPv4Address | None:
+    """The IPv4 address a browser reads in a host (WHATWG URL "IPv4 parser"): one to four parts, each decimal, octal
+    (a leading 0) or hex (0x); the last part fills the remaining bytes. None when it isn't one."""
+    parts = host.rstrip(".").split(".")
+    if not 1 <= len(parts) <= 4:
+        return None
+    nums = []
+    for p in parts:
+        try:
+            if p[:2] in ("0x", "0X"):
+                n = int(p[2:] or "0", 16)
+            elif len(p) > 1 and p[0] == "0":
+                n = int(p, 8)
+            else:
+                n = int(p, 10)
+        except ValueError:
+            return None
+        nums.append(n)
+    if any(n > 255 for n in nums[:-1]) or nums[-1] >= 256 ** (5 - len(nums)):
+        return None
+    value = nums[-1]
+    for i, n in enumerate(nums[:-1]):
+        value += n << (8 * (3 - i))
+    return ipaddress.IPv4Address(value)
+
+
 def site_of(host: str) -> str:
     """Approximate registrable domain: www.restaurant.co.uk → restaurant.co.uk."""
     labels = host.lower().rstrip(".").split(".")
@@ -48,6 +80,10 @@ def check_url(url: str) -> tuple[str | None, str | None]:
         ip = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         ip = None
+    if ip is None and numeric_last_label(host):  # 127.1, 0x7f.1, 0300.0250.1.1: an address to a browser (SHA-07)
+        ip = whatwg_ipv4(host)
+        if ip is None:
+            return None, "not a valid web address"
     if ip is not None:
         return (host, None) if ip.is_global else (None, "local and private network addresses are blocked")
     if "." not in host or host == "localhost" or host.endswith(LOCAL_SUFFIXES):
@@ -55,11 +91,20 @@ def check_url(url: str) -> tuple[str | None, str | None]:
     return site_of(host), None
 
 
-async def resolves_publicly(host: str) -> bool:
-    """Every address the name resolves to must be public (defence against DNS pointing at the LAN)."""
+async def public_address(host: str) -> str | None:
+    """The address to connect to: the host's, when every address its name resolves to is public; None otherwise.
+    The caller connects to this one, so the name can't answer differently in between (SHA-07)."""
+    try:
+        literal = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return str(literal) if literal.is_global else None
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError:
-        return False
-    addresses = {info[4][0] for info in infos}
-    return bool(addresses) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses)
+        return None
+    found = [info[4][0].split("%")[0] for info in infos]
+    if not found or not all(ipaddress.ip_address(a).is_global for a in found):
+        return None
+    return found[0]
