@@ -251,6 +251,12 @@
       "id",
       "q",
       "topics"
+    ],
+    "note": [
+      "seq",
+      "ts",
+      "text",
+      "topic?"
     ]
   },
   "pairing": {

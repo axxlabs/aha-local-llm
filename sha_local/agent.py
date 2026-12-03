@@ -63,6 +63,7 @@ class AgentOut(Protocol):
     ) -> None: ...
     async def steps(self, account: Account) -> None: ...  # the request's Details line (SPEC §7.4 "Details")
     async def act(self, account: Account, text: str) -> None: ...  # one thing a request did, as it happens
+    async def note(self, account: Account, text: str) -> None: ...  # the harness telling the person (SPEC §4.1)
     async def step(self, account: Account, event: dict) -> None: ...  # one of its records, as it happens
     async def typing(self, account: Account, on: bool, queued: bool = False, wake: bool = False) -> None: ...
     async def waiting(self, account: Account, waits: list[dict]) -> None: ...  # topics waiting behind another
@@ -247,6 +248,16 @@ class Agent:
     def _turn(self, account: Account):
         """The model for this person's whole task (llm.turn)."""
         return self.llm.turn(account.address)
+
+    async def announce_cut(self, account: Account, topic: int) -> None:
+        """More of the topic left the model's view than it had: tell the person, once per new cut (SPEC §4.1 "A long
+        topic"). A request's turns change only when it ends, so its start is the one place to look."""
+        cut = context.cut_count(account.load_context().get("turns", []), topic)
+        entry = topics.get(account, topic)
+        if entry is None or cut <= int(entry.get("cut", 0)):
+            return
+        topics.update(account, topic, lambda e: {**e, "cut": cut}, quiet=True)
+        await self.out.note(account, messages.CUT_NOTE)
 
     def session(self, account: Account) -> Session:
         return self.sessions[account.address]
@@ -747,6 +758,8 @@ class Agent:
                 addresses.remember(ctx.task.seen_urls, extra)
                 text = f"{text}\n\n{extra}"
                 take_photos(task[-1])
+            if not called and job is None and topic:
+                await self.announce_cut(account, topic)
             msgs = context.build(
                 account,
                 task,

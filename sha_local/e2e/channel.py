@@ -222,6 +222,11 @@ class Channel:
         happened among the messages and cards, written by the code from the tool call, never by the model."""
         await self.publish(account, {"t": "act", "text": text})
 
+    async def note(self, account: Account, text: str) -> None:
+        """The harness telling the person something about the topic (SPEC §4.1, §6.5 `note`), in the topic it's
+        about, where it happened."""
+        await self.publish(account, {"t": "note", "text": text})
+
     def security_changed(self, account: Account) -> None:
         """Security changed (trust.WATCHERS: a card counted, a trust set, a link): every device of the person gets the
         list, so an open pane follows (SPEC §5.7)."""

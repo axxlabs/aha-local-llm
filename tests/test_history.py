@@ -261,3 +261,37 @@ async def test_a_new_device_fills_its_days_in_pages(tmp_path, monkeypatch):
         before = sync["items"][0]["seq"]
     assert [t for t in got if t.startswith("day")] == [f"day {4 - i * 0.5}" for i in range(7)]
     assert "a fortnight ago" not in got and len(got) == 7  # the 7 days' items, each once
+
+
+async def test_the_person_is_told_once_when_more_of_a_topic_leaves_the_models_view(agent, accounts, chat):
+    """SPEC §4.1 "A long topic": a note in the topic when the cut grows; nothing for the same cut, nothing when
+    nothing is cut."""
+    from sha_local import messages, topics
+
+    from .conftest import person
+
+    acct = person(accounts)
+    n = topics.new(acct, 1)
+    long = "x" * 8000
+
+    def turns(count: int) -> list[dict]:
+        out = []
+        for i in range(count):
+            out += [
+                {"role": "user", "content": f"ask {i} {long}", "topic": n},
+                {"role": "assistant", "content": f"answer {i}", "topic": n},
+            ]
+        return out
+
+    notes = lambda: [t for kind, t in chat.order if kind == "note"]  # noqa: E731
+    acct.save_context({"turns": turns(2), "topics": []})
+    await agent.announce_cut(acct, n)
+    assert notes() == []  # short: nothing cut
+    acct.save_context({"turns": turns(30), "topics": []})
+    await agent.announce_cut(acct, n)
+    await agent.announce_cut(acct, n)
+    assert notes() == [messages.CUT_NOTE]  # once for this cut
+    first = topics.get(acct, n)["cut"]
+    acct.save_context({"turns": turns(40), "topics": []})
+    await agent.announce_cut(acct, n)
+    assert notes() == [messages.CUT_NOTE] * 2 and topics.get(acct, n)["cut"] > first

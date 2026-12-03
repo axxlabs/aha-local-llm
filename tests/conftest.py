@@ -135,6 +135,9 @@ class Chat:
         self.acts.append(text)
         self.order.append(("act", text))
 
+    async def note(self, account, text) -> None:
+        self.order.append(("note", text))
+
     async def steps(self, account) -> None:
         self.details += 1
 

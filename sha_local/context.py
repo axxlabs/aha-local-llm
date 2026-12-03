@@ -101,18 +101,29 @@ def active_topics(account: Account) -> str:
 CUT = "[{count} earlier messages of this topic aren't shown here; topic_read {topic} reads them]\n\n"
 
 
-def topic_turns(turns: list[dict], topic: int) -> list[dict]:
-    """The turns of topic `topic` within the budget: its first exchange always (the goal and its limits, SPEC §4.1),
-    then the newest that fit. Where turns were left out, the first one after the gap says so, with how to read them
-    (the harness's words, only when something was cut)."""
+def _fit(turns: list[dict], topic: int) -> tuple[list[dict], list[dict], int]:
+    """Topic `topic`'s first exchange, the newest turns after it that fit the budget, and how many were cut."""
     mine = [t for t in turns if t.get("topic") == topic]
     if cost(mine) <= TURNS_BUDGET:
-        return mine
+        return mine, [], 0
     first, rest = mine[:2], mine[2:]
     cut = 0
     while rest and cost(first + rest) > TURNS_BUDGET:
         rest, cut = rest[2:], cut + 2
-    if not rest:
+    return first, rest, cut
+
+
+def cut_count(turns: list[dict], topic: int) -> int:
+    """How many of the topic's turns are out of view now (SPEC §4.1): the person is told when this grows."""
+    return _fit(turns, topic)[2]
+
+
+def topic_turns(turns: list[dict], topic: int) -> list[dict]:
+    """The turns of topic `topic` within the budget: its first exchange always (the goal and its limits, SPEC §4.1),
+    then the newest that fit. Where turns were left out, the first one after the gap says so, with how to read them
+    (the harness's words, only when something was cut)."""
+    first, rest, cut = _fit(turns, topic)
+    if not cut or not rest:
         return first
     head = {**rest[0], "content": CUT.format(count=cut, topic=topic) + rest[0]["content"]}
     return [*first, head, *rest[1:]]

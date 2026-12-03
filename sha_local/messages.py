@@ -33,6 +33,9 @@ def split_replies(text: str) -> tuple[str, list[str]]:
 
 
 APPROVAL_STALE = "That approval isn't open any more."
+# Said in a topic when more of it left the model's view (SPEC §4.1 "A long topic").
+CUT_NOTE = "Older messages here are out of sha's view now; it reads them again when it needs to."
+
 EDIT_UNCLEAR = "I couldn't use those values. Check the card and tap Approve or Decline again."
 
 HELP = """**sha** is a truly private personal assistant, and it runs on your own computer. Ask me anything: \

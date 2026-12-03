@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-SHOWN = ("msg", "approval", "steps", "act")  # what the chat shows: each belongs to a topic
+SHOWN = ("msg", "approval", "steps", "act", "note")  # what the chat shows: each belongs to a topic
 MAX_TITLE = 60
 ASK = (
     "[sha app, not from the user. Name this topic and keep your memory of it. Their latest message was: "
