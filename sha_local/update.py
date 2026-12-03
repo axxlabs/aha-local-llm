@@ -31,7 +31,7 @@ TAG = re.compile(r"^release-(\d+)$")
 # What the root side of an install is (SPEC §3.8.1, §10.2): deploy/sha-key and its unit, installed by
 # deploy/setup-key.sh. A release says in its manifest which version it needs; the updater can't change root's
 # files, so it refuses to switch to a release that needs a newer one.
-ROOT_SETUP = 1
+ROOT_SETUP = 2
 ROOT_HELPER = Path("/usr/local/libexec/sha-key")
 HEALTH_SECONDS = 300
 KEEP_BACKUPS = 2
