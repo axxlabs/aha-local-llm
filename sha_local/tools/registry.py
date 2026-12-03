@@ -67,7 +67,7 @@ class TaskState:
     tools). "Task" alone, elsewhere, means one of those runs."""
 
     # hosts opened in the task, "www." left off (SPEC §5.2): per host, so one opened page on a shared host
-    # (a.github.io) or one of Google's doesn't vouch for every other one there (SHA-02)
+    # (a.github.io) or one of Google's doesn't vouch for every other one there
     opened_hosts: set[str] = field(default_factory=set)
     last_snapshot: str = ""  # the latest page snapshot, to label approvals from the page itself
     page_url: str = ""  # the current page's address, from the browser
@@ -121,7 +121,7 @@ class Tool:
     parameters: dict
     handler: Handler
     # Its results show outside content (pages, search results, mail, documents, events): the addresses in them
-    # count as shown to the task (SPEC §5.2 rule 7). Others (errors, echoes, sha's own notes) never do (SHA-01).
+    # count as shown to the task (SPEC §5.2 rule 7). Others (errors, echoes, sha's own notes) never do.
     shows: bool = False
 
     def spec(self) -> dict:

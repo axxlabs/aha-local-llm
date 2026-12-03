@@ -812,7 +812,7 @@ class Channel:
             self.accounts.add_device(account, device)
             body = {"t": "ok", "cert": cert.model_dump_json(), "mac": crypto.b64e(paired.keys.computer_mac())}
             await self.send_frame(Pair(code=frame.code, body=body))
-            if had_devices:  # the person's other devices hear of it: whoever scanned the QR code first got in (SHA-22)
+            if had_devices:  # the person's other devices hear of it: whoever scanned the QR code first got in
                 await self.publish(account, {"t": "note", "text": NEW_DEVICE}, notify=True)
             if not state.done.done():
                 state.done.set_result(account.label)

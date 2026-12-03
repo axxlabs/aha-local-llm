@@ -292,7 +292,7 @@ async def test_revoking_another_device(tmp_path):
     await phone.send({"t": "hello", "name": "Phone"})
     phone.inbox()
     _, laptop = await rig.pair()
-    phone.inbox()  # "a new device was paired" (SHA-22)
+    phone.inbox()  # "a new device was paired"
     await laptop.send({"t": "hello", "name": "Laptop"})
     laptop.inbox()
     rig.take(E2E)
@@ -732,7 +732,7 @@ async def test_a_strips_stop_stops_only_its_own_topics_run(tmp_path):
 
 
 async def test_the_other_devices_hear_when_a_new_one_pairs(tmp_path):
-    """SHA-22: whoever scans the QR code first gets in; the person's devices say so, with where to revoke it."""
+    """Whoever scans the QR code first gets in; the person's devices say so, with where to revoke it."""
     from sha_local.e2e.channel import NEW_DEVICE
 
     rig = Rig(tmp_path)

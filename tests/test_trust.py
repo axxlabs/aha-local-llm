@@ -73,7 +73,7 @@ def test_each_subdomain_is_its_own_site():
 
 
 async def test_a_public_post_needs_the_sites_post_level():
-    """SHA-21 (2026-12-03): a site's levels are read, write (privately) and post (publicly), each covering the ones
+    """2026-12-03: a site's levels are read, write (privately) and post (publicly), each covering the ones
     before; a public post skips its card only where the person chose "post"."""
     from sha_local.policy.gate import Action
     from sha_local.tools import trust

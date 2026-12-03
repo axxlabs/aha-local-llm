@@ -80,7 +80,7 @@ def check_url(url: str) -> tuple[str | None, str | None]:
         ip = ipaddress.ip_address(host.strip("[]"))
     except ValueError:
         ip = None
-    if ip is None and numeric_last_label(host):  # 127.1, 0x7f.1, 0300.0250.1.1: an address to a browser (SHA-07)
+    if ip is None and numeric_last_label(host):  # 127.1, 0x7f.1, 0300.0250.1.1: an address to a browser
         ip = whatwg_ipv4(host)
         if ip is None:
             return None, "not a valid web address"
@@ -93,7 +93,7 @@ def check_url(url: str) -> tuple[str | None, str | None]:
 
 async def public_address(host: str) -> str | None:
     """The address to connect to: the host's, when every address its name resolves to is public; None otherwise.
-    The caller connects to this one, so the name can't answer differently in between (SHA-07)."""
+    The caller connects to this one, so the name can't answer differently in between."""
     try:
         literal = ipaddress.ip_address(host.strip("[]"))
     except ValueError:

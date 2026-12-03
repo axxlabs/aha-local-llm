@@ -173,7 +173,7 @@ async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verd
     if verdict.outcome == "refuse":
         return url, verdict, ToolResult(SEARCH_INSTEAD, error=True)
     if verdict.outcome == "card":
-        if verdict.why == "made_up":  # what sha put in the address is what goes out (SHA-02)
+        if verdict.why == "made_up":  # what sha put in the address is what goes out
             title = f"Write data on {action.site}?"
             fields = [Field("Data", addresses.data_of(url), "info"), Field("Address", url, "info")]
         else:

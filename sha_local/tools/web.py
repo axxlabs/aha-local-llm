@@ -70,7 +70,7 @@ async def web_search(args: dict, ctx: ToolContext) -> ToolResult:
     url = google_url(query)
     result = await call_with_snapshot(ctx.browser, "browser_navigate", {"url": url}, ctx)
     # A search opens nothing: Google's results page is shown, but google.com doesn't count as opened, or every
-    # Google host (an attacker's Apps Script) would open without a card after any search (SHA-02)
+    # Google host (an attacker's Apps Script) would open without a card after any search
     result.text = f"Google's results for “{query}” (its answer box, when it has one, comes first):\n{result.text}"
     return result
 
@@ -86,8 +86,8 @@ class Fetched:
 
 async def get_once(url: str, ip: str | None = None) -> Fetched:
     """One request, no redirects followed, the body capped at MAX_PAGE_BYTES. With `ip`, the connection goes to that
-    address, the one that was checked, never to whatever the name resolves to a moment later (DNS rebinding,
-    SHA-07); TLS still checks the certificate against the name."""
+    address, the one that was checked, never to whatever the name resolves to a moment later (DNS rebinding); TLS
+    still checks the certificate against the name."""
     target, extensions, headers = url, {}, dict(HEADERS)
     if ip is not None:
         parts = urlsplit(url)

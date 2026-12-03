@@ -50,7 +50,7 @@ DATA_KEY_CRED = KEY_DIR / "data-key.cred"
 USER_CREDS = HOME_CONFIG.parent  # where installs before release 4 sealed them, with `systemd-creds --user`
 MODELS_INI = HOME_CONFIG.parent / "models.ini"  # deploy/models.ini with the presets whose files are here (SPEC §3.2)
 # Model files at a fixed revision of their repository, never a moving branch, and checked against these hashes
-# after download (SHA-10): the release that names them is signed, so the files are as good as signed too.
+# after download: the release that names them is signed, so the files are as good as signed too.
 QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c"
 FILE_SHA256 = {
     "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
@@ -171,7 +171,7 @@ OWN_TERMINAL = (
 
 def own_terminal() -> bool:
     """Output goes to a terminal the person reads, not into a program's capture: a coding agent doing the setup
-    keeps everything a command prints, and sends it to its model (SHA-09)."""
+    keeps everything a command prints, and sends it to its model."""
     return sys.stdout.isatty()
 
 

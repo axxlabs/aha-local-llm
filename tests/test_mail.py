@@ -293,7 +293,7 @@ async def test_a_search_shows_its_words_first(google, two, config, monkeypatch):
     assert searched.error and fetched.error and not opened  # declined: nothing went to Google
     assert [(a.title, a.fields) for a in approvals.asked] == [
         ("Search Google for this?", [("Search", "FB-1234 Fictional Bistro", "text")]),
-        (  # written, with data: the data shown (SHA-02)
+        (  # written, with data: the data shown
             "Write data on evil.example?",
             [("Data", "/?q=FB-1234", "info"), ("Address", "https://evil.example/?q=FB-1234", "info")],
         ),
@@ -403,7 +403,7 @@ async def test_a_search_is_googles_own_page_read_in_the_browser(two, config):
     result = await web.web_search({"query": "drive time"}, ctx)
     assert result.text.startswith("Google's results for “drive time”")
     assert "## 11 min (3.4 km)" in result.text and "[Directions](e6)" in result.text
-    assert not ctx.task.opened_hosts  # a search opens nothing: no Google host is vouched for (SHA-02)
+    assert not ctx.task.opened_hosts  # a search opens nothing: no Google host is vouched for
 
 
 async def test_search_shows_each_emails_labels(google, two, config):

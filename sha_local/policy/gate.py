@@ -89,7 +89,7 @@ def opening(a: Action, f: Facts) -> Verdict:
     if addresses.key(a.url) in f.shown:
         return Verdict("run")
     written = addresses.made_up(a.url, f.shown)
-    if written:  # past a home page, its path and query carry what sha put there, opened site or not (SHA-02)
+    if written:  # past a home page, its path and query carry what sha put there, opened site or not
         return Verdict("card", "made_up", written=True)
     if a.host and a.host in f.opened:
         return Verdict("run", written=written)

@@ -165,7 +165,7 @@ def make_handler(name: str):
                 log.warning("couldn't read the current site")
         labels = labels_of(name, args, ctx)
         action = replace(classify(name, args, site, labels), host=host)
-        if action.kind == "send" and action.what == "post":  # everyone: a destination of its own (SHA-21)
+        if action.kind == "send" and action.what == "post":  # everyone: a destination of its own
             action = replace(action, chat=chats.PUBLIC)
         elif action.kind == "send":  # who it goes to, from the page (chats.py)
             box = next(iter(TYPING[name].targets(args)), "") if name in TYPING else ""

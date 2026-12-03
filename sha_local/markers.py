@@ -25,7 +25,7 @@ _MARKERS = [
 ]
 
 
-# Look-alikes a model reads as the marker's letters (SHA-16): invisible characters dropped, full-width and other
+# Look-alikes a model reads as the marker's letters: invisible characters dropped, full-width and other
 # compatibility forms folded (NFKC, one character at a time), and the Cyrillic and Greek letters that look Latin.
 _INVISIBLE = set(
     "\u00ad\u034f\u061c\u115f\u1160\u180e\u200b\u200c\u200d\u200e\u200f\u2060\u2061\u2062\u2063\u2064\ufeff"

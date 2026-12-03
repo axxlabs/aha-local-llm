@@ -120,7 +120,7 @@ async def test_every_tool_result_is_neutralised():
 
 
 def test_marker_look_alikes_are_rewritten_too():
-    """SHA-16: a zero-width space, a soft hyphen, a full-width bracket or a Cyrillic letter don't hide a marker
+    """A zero-width space, a soft hyphen, a full-width bracket or a Cyrillic letter don't hide a marker
     from the rewrite; text around it is left exactly as it was."""
     from sha_local.markers import neutralise
 

@@ -78,7 +78,7 @@ MESSAGE_BOX = re.compile(
     re.I,
 )
 # A post box: what's typed goes to everyone who sees the person's profile, a destination of its own, "public posts
-# on <site>" (SHA-21, 2026-12-03: "posting publicly needs a different card"): "What's happening?", "Start a post"
+# on <site>" (2026-12-03: "posting publicly needs a different card"): "What's happening?", "Start a post"
 POST_BOX = re.compile(
     r"what['’]?s\s+(happening|on\s+your\s+mind|new)|\bstart\s+a\s+post|\bcreate\s+a\s+post|\bwrite\s+a\s+post|"
     r"\bshare\s+(an?\s+|your\s+)?(update|thought|post|something|story)|\bsay\s+something|\btweet|\bcaption|"
@@ -261,7 +261,7 @@ def form_for(name: str, args: dict, site: str, signer: str = "", chat: str = "",
     where = f" on {site}" if site else ""
     if name in TYPING:
         form = TYPING[name].form(args, where)
-        if signer and post:  # everyone who sees the person's profile reads it (SHA-21)
+        if signer and post:  # everyone who sees the person's profile reads it
             form.title = f"Make a public post on {site}?"
         elif signer:
             form.title = f"Send this message to {chat} on {site}?" if chat else f"Send this message on {site}?"

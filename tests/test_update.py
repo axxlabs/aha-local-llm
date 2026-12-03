@@ -227,7 +227,7 @@ def test_init_writes_the_update_choice(tmp_path):
 
 
 def test_putting_data_back_never_puts_a_ratchet_back(tmp_path):
-    """SHA-13: a restore keeps every device's file as it is now (its ratchet), so no message key is used twice;
+    """A restore keeps every device's file as it is now (its ratchet), so no message key is used twice;
     a device paired since stays, one removed since stays removed; everything else is the backup's."""
     from sha_local import update
 

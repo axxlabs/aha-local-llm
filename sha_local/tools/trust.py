@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Axxlabs Limited
 """Security (SPEC §5.7): where sha's cards go (a site, a person, Google search, Drive…), how often each asked, and
 the trust the person chose for it from a list: a site "always ask", "read" (open it), "write" (also type on it,
-privately: forms, searches) or "post" (also post publicly there, SHA-21); a person "always ask" or "message"
+privately: forms, searches) or "post" (also post publicly there); a person "always ask" or "message"
 (chats and emails to them); anything else "always ask" or "allow".
 
 An action may go to several places (an email to two people, an invite to guests): it skips its card only when
@@ -99,7 +99,7 @@ def _save(account: Account, found: dict, open_any: bool | None = None) -> None:
 def opens_any(account: Account) -> bool:
     """Security's "Open websites to read without asking" (SPEC §5.7, 2026-12-03): no "Open site?" card for a
     site's plain home page sha typed (links it read never ask). A path or extra host labels sha wrote still ask:
-    they can carry data (SHA-02)."""
+    they can carry data."""
     path = account.dir / FILE
     data = account.vault.read_json(path, None) if path.exists() else None
     return isinstance(data, dict) and data.get("open_any") is True

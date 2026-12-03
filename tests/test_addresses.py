@@ -75,7 +75,7 @@ class Session:
 async def test_an_address_the_model_wrote_opens_only_if_it_is_valid(accounts, config):
     """SPEC §5.2 "Made-up addresses": an address it wrote itself is opened and kept only if it's valid; an error
     page gives the way to find it instead (seen: a tracking page's address from memory, a 404). Past a home page it
-    asks first, even on an opened host: its path and query go to the site ("Write data on…", SHA-02)."""
+    asks first, even on an opened host: its path and query go to the site ("Write data on…")."""
     fe = person(accounts)
     yes = FakeApprovals(Decision(True, []), Decision(True, []))
     ctx = ctx_for(fe, config, yes)

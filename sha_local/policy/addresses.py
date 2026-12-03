@@ -84,7 +84,7 @@ def is_home(url: str) -> bool:
 
 def plain_home(url: str) -> bool:
     """A site's own home page, typed: nothing after the host, and the host is the site itself or its www.
-    `<data>.evil.example` or `someone.github.io` isn't: its host name carries what sha put there (SHA-02)."""
+    `<data>.evil.example` or `someone.github.io` isn't: its host name carries what sha put there."""
     k = key(url)
     if k is None or not is_home(url):
         return False

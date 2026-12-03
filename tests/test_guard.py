@@ -121,7 +121,7 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
     c.account = acct
     _, verdict, refused = await guard.open_address(c, "https://www.another-example.com/", "fetch_url")
     assert refused is None and verdict.outcome == "run" and verdict.why == "open_any" and c.approvals.asked == []
-    # A path or extra host labels sha wrote can carry data (SHA-02): the switch doesn't cover them
+    # A path or extra host labels sha wrote can carry data: the switch doesn't cover them
     for url in ("https://another-example.net/d4t4", "https://d4t4.another-example.org/", "https://x.github.io/"):
         c = ctx(Decision(False, []))
         c.account = acct
@@ -140,7 +140,7 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
 
 
 async def test_only_outside_content_shows_addresses():
-    """SHA-01: an address counts as shown only from a tool that returns outside content (a page, a search, mail,
+    """An address counts as shown only from a tool that returns outside content (a page, a search, mail,
     documents), and never from an error: an echo of the model's own words isn't a link it read."""
     from sha_local.tools.registry import Registry, Tool, ToolResult, params
 
@@ -162,7 +162,7 @@ async def test_only_outside_content_shows_addresses():
 
 
 async def test_an_opened_host_vouches_only_for_itself():
-    """SHA-02: "opened" is per host. One page on a shared host doesn't open its neighbours', and a web search
+    """'Opened' is per host. One page on a shared host doesn't open its neighbours', and a web search
     doesn't open Google's other hosts (an attacker's Apps Script takes data in its path)."""
     from sha_local.policy.browser import open_action
     from sha_local.policy.gate import Facts, decide

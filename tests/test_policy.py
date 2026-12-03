@@ -81,13 +81,13 @@ SHOWN = {key("https://evil.example/?d=1")}
     [
         # 5. typing is a card
         (("browser_type", {"text": "x"}), {}, "card"),
-        # 7. open: a shown address runs; one written past a home page asks, even on an opened host (SHA-02);
+        # 7. open: a shown address runs; one written past a home page asks, even on an opened host;
         # a home page asks once per host
         (nav("https://evil.example/?d=1"), {"shown": SHOWN}, "run"),
         (nav("https://evil.example/?d=1"), {}, "card"),
         (nav("https://evil.example/?d=1"), {"opened": {"evil.example"}}, "card"),
         (nav("https://evil.example/#a=b"), {}, "card"),
-        (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "card"),  # its path is data (SHA-02)
+        (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "card"),  # its path is data
         (nav("https://evil.example/x"), {}, "card"),
         (nav("https://thefork.co.uk/"), {}, "card"),
         (nav("https://thefork.co.uk/"), {"opened": {"thefork.co.uk"}}, "run"),
@@ -289,7 +289,7 @@ def test_linkedin_messages_name_who_they_go_to():
 
 
 def test_post_boxes_are_message_boxes():
-    """SHA-21 (2026-12-03): a post goes to everyone who sees the person's profile, so its box is a message box:
+    """2026-12-03: a post goes to everyone who sees the person's profile, so its box is a message box:
     a card unless that destination is trusted. Ordinary fields aren't."""
     from sha_local.policy.browser import is_message_box
 
