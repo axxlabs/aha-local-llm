@@ -96,9 +96,9 @@ Steps:
    show it to the user and have them compare it with the one the gateway operator publishes (for the hosted gateway:
    the TXT record `_sha-gateway.axxlabs.ai`, looked up over HTTPS:
    `curl -fsS -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?type=TXT&name=_sha-gateway.axxlabs.ai'`). Don't confirm it yourself. A mismatch means stop.
-   It also creates the data key and prints a **recovery code** once. Tell the user to write it down or put it
-   in their password manager now. Don't copy it anywhere yourself, don't repeat it in chat, and don't run
-   `sha recovery-key --show`. With models kept elsewhere, add `--models <folder>`; on an 8 GB card, `--model qwen3.6-35b-8gb`. If another sha install on
+   It also creates the data key. Its **recovery code** is printed only to a terminal, never to you: tell the user
+   to run `sha recovery-key --show` in a terminal of their own (not through you, nor `!`) and write it down or put
+   it in their password manager now. With models kept elsewhere, add `--models <folder>`; on an 8 GB card, `--model qwen3.6-35b-8gb`. If another sha install on
    this computer already uses the GPU (one model fills the card), add `--device cpu`: slower replies, and it
    can change later (`[models] device` in the config, then `sha install` and `sha restart`).
 4. **Models.** `sha models download` (~23 GB; tell the user it takes a while; the small model: ~2.6 GB).

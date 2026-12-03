@@ -163,9 +163,25 @@ def move_user_creds() -> None:
     print(f"Moved the data key to {DATA_KEY_CRED} ({with_key}), sealed by root.")
 
 
+OWN_TERMINAL = (
+    "run `sha recovery-key --show` yourself, in a terminal of your own (not through a coding agent or its `!`), "
+    "and write it down or put it in your password manager"
+)
+
+
+def own_terminal() -> bool:
+    """Output goes to a terminal the person reads, not into a program's capture: a coding agent doing the setup
+    keeps everything a command prints, and sends it to its model (SHA-09)."""
+    return sys.stdout.isatty()
+
+
 def show_recovery_code(key: bytes) -> None:
     from .vault import recovery_code
 
+    if not own_terminal():
+        print(f"\nThe recovery code for your sha data isn't printed here, where a program reads it: {OWN_TERMINAL}.")
+        print("You need it to restore a backup on another computer, or after this computer's TPM is cleared.")
+        return
     print("\nRecovery code for your sha data (shown once; `sha recovery-key --show` shows it again):\n")
     print(f"    {recovery_code(key)}\n")
     print("Keep it offline (paper, a password manager). You need it to restore a backup of your data on another")
@@ -208,6 +224,8 @@ def ensure_profiles(data_key: bytes | None = None, force: bool = False) -> None:
 def cmd_recovery_key(a) -> None:
     if not a.show:
         die("This prints the key that decrypts all your sha data. Run `sha recovery-key --show` to see it.")
+    if not own_terminal():
+        die(f"This prints the key that decrypts all your sha data, so only to a terminal: {OWN_TERMINAL}.")
     key = unseal_data_key()
     if key is None:
         die(f"No data key in {KEY_RUN}: is sha-key.service running (`sudo systemctl start sha-key`)?")

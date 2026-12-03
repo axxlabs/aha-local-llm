@@ -150,3 +150,21 @@ def test_export_is_decrypted_for_the_person(accounts, tmp_path):
         assert b"export me" in z.read("transcript.jsonl")
         assert json.loads(z.read("memory.json")) == [{"id": "m", "text": "a fact"}]
     assert out.stat().st_mode & 0o077 == 0
+
+
+def test_the_recovery_code_is_printed_only_to_a_terminal(monkeypatch, capsys):
+    """SHA-09: a coding agent doing the setup captures what `sha init` prints; the code goes to a terminal only."""
+    from sha_local import cli
+
+    key = bytes(range(32))
+    monkeypatch.setattr(cli, "own_terminal", lambda: False)
+    cli.show_recovery_code(key)
+    out = capsys.readouterr().out
+    from sha_local.vault import recovery_code
+
+    assert recovery_code(key) not in out and "sha recovery-key --show" in out
+    with pytest.raises(SystemExit):
+        cli.cmd_recovery_key(type("A", (), {"show": True})())
+    monkeypatch.setattr(cli, "own_terminal", lambda: True)
+    cli.show_recovery_code(key)
+    assert recovery_code(key) in capsys.readouterr().out
