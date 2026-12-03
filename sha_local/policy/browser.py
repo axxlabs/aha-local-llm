@@ -74,11 +74,15 @@ SAFE_KEYS = {
 MESSAGE_BOX = re.compile(
     r"\bmessag|\bmsg\b|\breply\b|\brespon[sd]|\bcomment|\bcompose|\bwrite\b|\bchat\b|\binmail\b|"
     r"mensag|mensaje|escrev|escrib|respost|respond|comentár|comentar|nachricht|antwort|réponse|répond|commentaire|"
-    # Posts to the public, or to everyone who follows the person (SHA-21, 2026-12-03: "add the other types of
-    # fields to the list of message"): "What's happening?", "Start a post", "Share an update", Messenger's "Aa"
+    r"^\s*aa\s*$",  # Messenger's message box is labelled "Aa"
+    re.I,
+)
+# A post box: what's typed goes to everyone who sees the person's profile, a destination of its own, "public posts
+# on <site>" (SHA-21, 2026-12-03: "posting publicly needs a different card"): "What's happening?", "Start a post"
+POST_BOX = re.compile(
     r"what['’]?s\s+(happening|on\s+your\s+mind|new)|\bstart\s+a\s+post|\bcreate\s+a\s+post|\bwrite\s+a\s+post|"
     r"\bshare\s+(an?\s+|your\s+)?(update|thought|post|something|story)|\bsay\s+something|\btweet|\bcaption|"
-    r"\bpost\s+(something|an?\s+update|your)|\bwrite\s+a\s+review|\bleave\s+a\s+review|^\s*aa\s*$|"
+    r"\bpost\s+(something|an?\s+update|your)|\bwrite\s+a\s+review|\bleave\s+a\s+review|"
     r"o\s+que\s+(está|esta)\s+acontecendo|no\s+que\s+você\s+está\s+pensando|publica[çc]|publicar|"
     r"was\s+gibt['’]?s\s+neues|beitrag\s+(erstellen|teilen)|quoi\s+de\s+neuf|qué\s+está\s+pasando",
     re.I,
@@ -86,10 +90,21 @@ MESSAGE_BOX = re.compile(
 SEARCH_BOX = re.compile(r"\bsearch\b|\bpesquis|\bbusca|\bbuscar\b|\bsuche\b|\brecherch", re.I)
 
 
+def is_post_box(label: str) -> bool:
+    """The page's own label of a field says it's for a public post ("What's happening?", "Start a post")."""
+    return bool(label) and bool(POST_BOX.search(label)) and not SEARCH_BOX.search(label)
+
+
 def is_message_box(label: str) -> bool:
     """The page's own label of a field says it's for a message to someone ("Write a message…", "Reply",
-    "Your response"), and not a search box ("Search messages")."""
-    return bool(label) and bool(MESSAGE_BOX.search(label)) and not SEARCH_BOX.search(label)
+    "Your response") or a public post, and not a search box ("Search messages")."""
+    return bool(label) and bool(MESSAGE_BOX.search(label) or POST_BOX.search(label)) and not SEARCH_BOX.search(label)
+
+
+def posts_publicly(labels: list[str]) -> bool:
+    """Every field it types into that sends is a post box: a public post, not a message to someone."""
+    sending = [label for label in labels if is_message_box(label)]
+    return bool(sending) and all(is_post_box(label) for label in sending)
 
 
 def sends_message(name: str, labels: list[str]) -> bool:
@@ -211,7 +226,7 @@ def classify(name: str, args: dict, page_site: str = "", labels: list[str] | Non
         if not TYPING[name].types(args):
             return Action("read")
         if labels is not None and sends_message(name, labels):
-            return Action("send", page_site)
+            return Action("send", page_site, what="post" if posts_publicly(labels) else "")
         if labels is not None and search_box(name, labels):
             return Action("type", page_site, what="search_box")
         return Action("type", page_site)
@@ -240,18 +255,20 @@ class Form:
         return json.loads(values[0])
 
 
-def form_for(name: str, args: dict, site: str, signer: str = "", chat: str = "") -> Form:
+def form_for(name: str, args: dict, site: str, signer: str = "", chat: str = "", post: bool = False) -> Form:
     """The card for a browser call. `signer`: it types into a message box, signed in that name in code
     (SPEC §3.4), on the card, so the person sees the signature and can change it."""
     where = f" on {site}" if site else ""
     if name in TYPING:
         form = TYPING[name].form(args, where)
-        if signer:
+        if signer and post:  # everyone who sees the person's profile reads it (SHA-21)
+            form.title = f"Make a public post on {site}?"
+        elif signer:
             form.title = f"Send this message to {chat} on {site}?" if chat else f"Send this message on {site}?"
             for f in form.fields:
                 if f.label == "Text" or MESSAGE_BOX.search(f.label):
                     f.value = messages.signed(f.value, signer, medium="chat")
-            if chat:  # last, so the edited values still map to the call's fields in order
+            if chat and not post:  # last, so the edited values still map to the call's fields in order
                 form.fields.append(Field("To", chat, "info"))
         return form
     return Form(f"Run “{name}”{where}?", [Field("Arguments", json.dumps(args, ensure_ascii=False))])

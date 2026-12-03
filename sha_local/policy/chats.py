@@ -97,6 +97,8 @@ def anyone(site: str) -> bool:
     return bool(site) and not is_chat_site(site) and site not in READERS
 
 
+# A public post's destination (SHA-21): everyone who sees the person's profile there; a Security row of its own
+PUBLIC = "Public posts"
 ANYONE = "*"  # a chat key's name for "anyone on the site"
 
 

@@ -165,7 +165,9 @@ def make_handler(name: str):
                 log.warning("couldn't read the current site")
         labels = labels_of(name, args, ctx)
         action = replace(classify(name, args, site, labels), host=host)
-        if action.kind == "send":  # who it goes to, from the page (chats.py)
+        if action.kind == "send" and action.what == "post":  # everyone: a destination of its own (SHA-21)
+            action = replace(action, chat=chats.PUBLIC)
+        elif action.kind == "send":  # who it goes to, from the page (chats.py)
             box = next(iter(TYPING[name].targets(args)), "") if name in TYPING else ""
             header, profile = await open_chat(session, action.site, box)
             chat = chats.resolve(action.site, header, labels)
@@ -186,7 +188,9 @@ def make_handler(name: str):
                     result.did = clicked
                 return result
             if action.kind == "send":  # signed in code with or without its card (SPEC §3.4)
-                form = form_for(name, labelled(name, args, ctx), action.site, ctx.account.label, action.chat)
+                form = form_for(
+                    name, labelled(name, args, ctx), action.site, ctx.account.label, action.chat, action.what == "post"
+                )
                 args = form.apply(name, args, [f.value for f in form.fields])
             return await ran(session, name, args, action, ctx)
         try:  # the card shows the page the action happens on
@@ -196,7 +200,7 @@ def make_handler(name: str):
             log.warning("couldn't take a screenshot for the approval")
             shot = None
         signer = ctx.account.label if action.kind == "send" else ""
-        form = form_for(name, labelled(name, args, ctx), action.site, signer, action.chat)
+        form = form_for(name, labelled(name, args, ctx), action.site, signer, action.chat, action.what == "post")
         why = explain(verdict.why, action.site)
         allow = guard.allow_key(action)
         anyone = f"anyone on {action.site}" if allow.endswith(":" + chats.ANYONE) else ""  # named on the tick
