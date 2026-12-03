@@ -73,7 +73,14 @@ SAFE_KEYS = {
 # 2026-11-26: LinkedIn wasn't on the list, and its messages went unsigned, as ordinary typing).
 MESSAGE_BOX = re.compile(
     r"\bmessag|\bmsg\b|\breply\b|\brespon[sd]|\bcomment|\bcompose|\bwrite\b|\bchat\b|\binmail\b|"
-    r"mensag|mensaje|escrev|escrib|respost|respond|comentár|comentar|nachricht|antwort|réponse|répond|commentaire",
+    r"mensag|mensaje|escrev|escrib|respost|respond|comentár|comentar|nachricht|antwort|réponse|répond|commentaire|"
+    # Posts to the public, or to everyone who follows the person (SHA-21, 2026-12-03: "add the other types of
+    # fields to the list of message"): "What's happening?", "Start a post", "Share an update", Messenger's "Aa"
+    r"what['’]?s\s+(happening|on\s+your\s+mind|new)|\bstart\s+a\s+post|\bcreate\s+a\s+post|\bwrite\s+a\s+post|"
+    r"\bshare\s+(an?\s+|your\s+)?(update|thought|post|something|story)|\bsay\s+something|\btweet|\bcaption|"
+    r"\bpost\s+(something|an?\s+update|your)|\bwrite\s+a\s+review|\bleave\s+a\s+review|^\s*aa\s*$|"
+    r"o\s+que\s+(está|esta)\s+acontecendo|no\s+que\s+você\s+está\s+pensando|publica[çc]|publicar|"
+    r"was\s+gibt['’]?s\s+neues|beitrag\s+(erstellen|teilen)|quoi\s+de\s+neuf|qué\s+está\s+pasando",
     re.I,
 )
 SEARCH_BOX = re.compile(r"\bsearch\b|\bpesquis|\bbusca|\bbuscar\b|\bsuche\b|\brecherch", re.I)

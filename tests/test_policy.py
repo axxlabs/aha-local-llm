@@ -286,3 +286,15 @@ def test_linkedin_messages_name_who_they_go_to():
     namesake = Action("send", "linkedin.com", chat="Rachel Hu", chat_id="ACoXYZ")
     assert trust.dests(rachel) != trust.dests(namesake) and guard.allow_key(rachel) != guard.allow_key(namesake)
     assert trust.label(trust.dests(rachel)[0][0]) == ("Rachel Hu", "linkedin.com")
+
+
+def test_post_boxes_are_message_boxes():
+    """SHA-21 (2026-12-03): a post goes to everyone who sees the person's profile, so its box is a message box:
+    a card unless that destination is trusted. Ordinary fields aren't."""
+    from sha_local.policy.browser import is_message_box
+
+    posts = ("What's happening?", "Start a post", "Share an update", "Aa", "Say something…", "Write a review")
+    for label in (*posts, "What's on your mind, Ana?", "O que está acontecendo?"):
+        assert is_message_box(label), label
+    for label in ("Postcode", "Search posts", "First name", "Order status", "Email address", "Check-in date"):
+        assert not is_message_box(label), label
