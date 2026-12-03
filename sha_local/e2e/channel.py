@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import RELEASE_NUMBER, __version__, actions, diagnostics, reports, search, titles, topics
+from .. import RELEASE_NUMBER, __version__, actions, diagnostics, logs, reports, search, titles, topics
 from ..accounts import TASK, Account, Accounts, Device
 from ..certs import needs_renewal
 from ..items import Image
@@ -276,7 +276,7 @@ class Channel:
                 if await self._send(*found, reading):
                     self._last_stats[dev] = reading
         except Exception:
-            log.exception("live diagnostics failed")
+            logs.failed(log, "live diagnostics failed")
 
     async def text(self, account: Account, text: str) -> None:
         await self.message(account, text)
@@ -399,7 +399,7 @@ class Channel:
         try:
             await self._dispatch(account, device, message)
         except Exception:
-            log.exception("handling a device message failed")
+            logs.failed(log, "handling a device message failed")
 
     async def drained(self) -> None:
         """Every device message received so far has been handled (tests, and a clean stop)."""

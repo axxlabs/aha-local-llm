@@ -393,3 +393,18 @@ def test_a_model_file_counts_only_when_its_hash_is_the_releases(tmp_path, monkey
     assert not cli.file_ok(f)
     f.unlink()
     assert not cli.file_ok(f)
+
+
+def test_a_failure_is_logged_without_its_message(caplog):
+    """SHA-25: an exception's text can name what the person asked for; the journal gets its type and place only."""
+    import logging
+
+    from sha_local import logs
+
+    log = logging.getLogger("sha.test")
+    try:
+        raise RuntimeError("GET https://www.google.com/search?q=my+private+question failed")
+    except RuntimeError:
+        logs.failed(log, "tool %s failed", "web_search")
+    text = caplog.text
+    assert "web_search" in text and "RuntimeError" in text and "private" not in text and "google" not in text

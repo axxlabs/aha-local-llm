@@ -23,7 +23,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-from .. import dates, topics
+from .. import dates, logs, topics
 from ..accounts import Account
 from ..policy import addresses
 from .registry import Registry, Tool, ToolContext, ToolResult, params, string
@@ -669,7 +669,7 @@ class Runner:
             try:
                 await self.tick()
             except Exception:
-                log.exception("background tick failed")
+                logs.failed(log, "background tick failed")
             await asyncio.sleep(NOW_EVERY if self.asked() else CHECK_EVERY)
 
     def asked(self) -> bool:

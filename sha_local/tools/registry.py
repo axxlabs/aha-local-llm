@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import logs
 from ..accounts import Account
 from ..approvals import MASK, Approvals
 from ..config import Config
@@ -164,7 +165,7 @@ class Registry:
         try:
             result = await tool.handler(args, ctx)
         except Exception as e:  # a failing tool must not end the task; the model can adjust
-            log.exception("tool %s failed", name)
+            logs.failed(log, "tool %s failed", name)
             return ToolResult(f"{name} failed: {type(e).__name__}: {str(e)[:300]}", error=True)
         result.text = neutralise(result.text)  # no harness marker comes from outside (SPEC §9 "Markers")
         if ctx.task.secrets:

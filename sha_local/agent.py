@@ -14,7 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import actions, checks, context, messages, skills, titles, topics
+from . import actions, checks, context, logs, messages, skills, titles, topics
 from .accounts import TASK, Account, Accounts
 from .approvals import Approvals
 from .config import Config
@@ -590,7 +590,7 @@ class Agent:
                 log.error("model unavailable: %s", e)
                 answer, ended = messages.MODEL_DOWN, "model_down"
             except Exception:
-                log.exception("task failed")
+                logs.failed(log, "task failed")
                 answer, ended = messages.FAILED, "failed"
             else:
                 ended = "step_limit" if answer.startswith(messages.TOO_MANY_STEPS) else ""

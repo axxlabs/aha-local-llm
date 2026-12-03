@@ -11,7 +11,7 @@ import logging
 import os
 import time
 
-from . import __version__, messages, skills, topics
+from . import __version__, logs, messages, skills, topics
 from .accounts import Accounts
 from .agent import Agent
 from .certs import public_b64
@@ -85,7 +85,7 @@ class Service:
                     if account.prune_history():
                         await self.channel.history_changed(account)
                 except Exception:
-                    log.exception("pruning history failed")
+                    logs.failed(log, "pruning history failed")
             await asyncio.sleep(PRUNE_EVERY)
 
     async def _send_frame(self, frame) -> None:
