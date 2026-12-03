@@ -770,6 +770,9 @@ class Agent:
                 model=self.llm.model,
                 fresh=job is not None,
             )
+            if not called:  # what the model is given, for the request's Details (SPEC §7.4)
+                names = [str((t.get("function") or {}).get("name", "")) for t in tools if isinstance(t, dict)]
+                await record(context.prompt_record(msgs, len(task), names))
             reply = await self.llm.chat(msgs, tools, who=account.address)
             self.session(account).last_tokens = reply.prompt_tokens
             self.session(account).last_prompt = msgs  # the title is asked at its end (SPEC §4.1, §7.4)

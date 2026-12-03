@@ -23,9 +23,9 @@ async def test_a_requests_records_go_live_under_one_details_line(agent, llm, cha
     await settle(agent)
     assert chat.details == 1  # one line, however many steps
     kinds = [e["kind"] for e in chat.events]
-    assert kinds == ["model", "tool", "model", "tool", "model"]
-    assert chat.events[0]["calls"][0]["label"] == "web search"  # what it's starting, before the tool runs
-    assert chat.events[1]["label"] == "web search" and chat.events[1]["result"] == "a page"
+    assert kinds == ["prompt", "model", "tool", "model", "tool", "model"]  # the prompt once, at its start
+    assert chat.events[1]["calls"][0]["label"] == "web search"  # what it's starting, before the tool runs
+    assert chat.events[2]["label"] == "web search" and chat.events[2]["result"] == "a page"
     assert chat.tools == ["web search"]
     assert chat.texts() == ["Found it."]  # the answer is still a message of its own
 
@@ -62,7 +62,7 @@ async def test_a_plain_answer_has_its_details_too(agent, llm, chat):
     llm.answer("Hello.")
     await say(agent, "hi")
     await settle(agent)
-    assert chat.details == 1 and [e["kind"] for e in chat.events] == ["model"]
+    assert chat.details == 1 and [e["kind"] for e in chat.events] == ["prompt", "model"]
 
 
 def test_the_readings_come_from_the_hosts_counters(tmp_path):

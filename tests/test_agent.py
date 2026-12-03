@@ -331,10 +331,10 @@ async def test_a_messages_details_are_its_tasks_model_calls_and_tools(agent, llm
     assert TASK.get() is None  # only inside the task
     sent = {"kind": "item", "item": {"t": "msg", "role": "sha", "seq": 7, "text": "It's noon."}, "task": task}
     events = trace([*records, sent], 7)
-    assert [e["kind"] for e in events] == ["model", "tool", "model", "answer", "item"]
+    assert [e["kind"] for e in events] == ["prompt", "model", "tool", "model", "answer", "item"]
     assert "task" not in events[0] and events[-1]["text"] == "It's noon."
     assert trace(records, 8) == []  # not a task's message
-    assert len(trace([*records, sent], 7, budget=600)) == 5  # shortened to fit, never dropped
+    assert len(trace([*records, sent], 7, budget=600)) == 6  # shortened to fit, never dropped
 
 
 async def test_whoever_has_a_task_running_hears_when_sha_restarts(accounts):

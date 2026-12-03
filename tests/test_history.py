@@ -326,3 +326,31 @@ def test_a_cut_topic_shows_its_notes_last_so_the_cached_part_stays_the_same(acco
     acct.save_context({"turns": turns[:4], "topics": acct.load_context()["topics"]})  # short: nothing cut
     short = context.build(acct, task, "Europe/London", "Home", 131072, now=now, topic=7)
     assert short[-1]["content"] == "and the hotel?"
+
+
+def test_the_prompt_in_details_says_what_was_in_view_cut_and_remembered(accounts):
+    """SPEC §7.4 "Details": the prompt at a request's start, each part labelled; the system prompt by size only."""
+    from .conftest import person
+
+    acct = person(accounts)
+    long = "x" * 8000
+    turns = []
+    for i in range(30):
+        turns += [
+            {"role": "user", "content": f"ask {i} {long}", "topic": 7},
+            {"role": "assistant", "content": f"answer {i}", "topic": 7},
+        ]
+    acct.save_context({"turns": turns, "topics": []})
+    context.save_topic(acct, 7, "Lisbon trip", "Lisbon 12-15 May, fictional; hotel near Alfama")
+    task = [{"role": "user", "content": "and the hotel?"}]
+    msgs = context.build(acct, task, "Europe/London", "Home", 131072, now=dt.datetime(2026, 12, 3, 9), topic=7)
+    view = context.prompt_record(msgs, len(task), ["web_search", "topic_read"])
+    labels = [p["label"] for p in view["messages"]]
+    assert labels[0].startswith("System prompt") and view["messages"][0]["text"] == ""
+    assert view["messages"][0]["chars"] > 0
+    assert labels[1].startswith("Context") and "<context>" in view["messages"][1]["text"]
+    assert labels[2:4] == ["You", "sha"]  # the first exchange
+    assert "Cut here" in labels and labels[labels.index("Cut here") + 1] == "You"
+    assert labels[-2:] == ["sha's notes on this topic (memory)", "This message"]
+    assert "Alfama" in view["messages"][-2]["text"] and view["messages"][-1]["text"] == "and the hotel?"
+    assert view["tools"] == ["web_search", "topic_read"] and view["tokens"] > 10_000

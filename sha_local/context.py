@@ -174,6 +174,58 @@ def build(
     return head + shown + with_notes(shorten_task(task, context_tokens * TASK_SHARE), notes)
 
 
+def _text(m: dict) -> str:
+    """A message as plain text for the prompt view: images as [image], tool calls as → name(args)."""
+    content = m.get("content")
+    if isinstance(content, list):
+        text = "\n".join(
+            p.get("text", "") if p.get("type") == "text" else "[image]" for p in content if isinstance(p, dict)
+        )
+    else:
+        text = str(content or "")
+    calls = [c.get("function", {}) for c in m.get("tool_calls") or [] if isinstance(c, dict)]
+    return "\n".join([text, *(f"→ {c.get('name', '')}({c.get('arguments', '')})" for c in calls)]).strip()
+
+
+def prompt_record(msgs: list[dict], task_len: int, tools: list[str]) -> dict:
+    """What the model was given at a request's start, for its Details (SPEC §7.4 "Details"), each part labelled so
+    the person sees what was in view, what was cut and what came from memory. The system prompt is the same on every
+    request: its size only. The newest message is the task's first; anything before it after the topic's messages
+    is the notes (`with_notes`)."""
+    parts: list[dict] = []
+    start = len(msgs) - task_len
+    for i, m in enumerate(msgs):
+        text, role = _text(m), m.get("role")
+        if i == 0 and role == "system":
+            parts.append({"label": "System prompt (the same on every request)", "chars": len(text), "text": ""})
+            continue
+        if i == 1 and text.startswith("<context>"):
+            parts.append({"label": "Context: today, the person, what sha remembers", "text": text})
+            continue
+        if i == 2 and role == "assistant" and text == "Understood.":
+            continue
+        if text.startswith("[") and "earlier messages of this topic aren't shown here" in text.split("\n", 1)[0]:
+            cut, _, text = text.partition("\n\n")
+            parts.append({"label": "Cut here", "text": cut})
+        if text.startswith("[sha's notes on this topic"):
+            notes, sep, rest = text.partition("]\n\n")
+            parts.append({"label": "sha's notes on this topic (memory)", "text": notes + "]"})
+            text = rest if sep else ""
+            if not text:
+                continue
+        label = (
+            "This message"
+            if i == start
+            else {"user": "You", "assistant": "sha", "tool": "Tool result"}.get(str(role), str(role))
+            if i < start
+            else {"user": "This request", "assistant": "sha", "tool": "Tool result"}.get(str(role), str(role))
+        )
+        parts.append({"label": label, "text": text})
+    for p in parts:
+        p.setdefault("chars", len(p["text"]))
+    return {"kind": "prompt", "messages": parts, "tools": tools, "tokens": estimate(msgs)}
+
+
 MAX_RECORD = 40  # lines of a request's record kept: the latest
 
 
