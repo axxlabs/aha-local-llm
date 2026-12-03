@@ -808,9 +808,12 @@ class Channel:
                 ratchet=ratchet.to_dict(),
                 cert=cert.model_dump(),
             )
+            had_devices = bool(account.devices)
             self.accounts.add_device(account, device)
             body = {"t": "ok", "cert": cert.model_dump_json(), "mac": crypto.b64e(paired.keys.computer_mac())}
             await self.send_frame(Pair(code=frame.code, body=body))
+            if had_devices:  # the person's other devices hear of it: whoever scanned the QR code first got in (SHA-22)
+                await self.publish(account, {"t": "note", "text": NEW_DEVICE}, notify=True)
             if not state.done.done():
                 state.done.set_result(account.label)
             log.info("a device was paired")
@@ -833,6 +836,9 @@ class Channel:
         device.cert = cert.model_dump()
         account.save_device(device)
         await self._send(account, device, {"t": "cert", "cert": cert.model_dump()})
+
+
+NEW_DEVICE = "A new device was paired with your account. If that wasn't you, revoke it in Settings → Your devices."
 
 
 # What each device message does (SPEC §6.5): one handler per type, the only place the types are listed here.
