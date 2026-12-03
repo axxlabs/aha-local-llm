@@ -143,7 +143,7 @@ def test_the_browser_looks_like_a_persons(tmp_path, monkeypatch):
     entry = json.loads(re.search(r"^Entrypoint=(.+)$", unit, re.M).group(1))
     assert entry == ["/usr/bin/tini", "-s", "--", "/etc/sha-browser/start.sh"]
     start = (root / "deploy/browser/start.sh").read_text()
-    assert 'exec xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/sha-browser/supervisor.mjs' in start
+    assert 'xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/sha-browser/supervisor.mjs' in start
     assert "--headless" not in start  # headed, in a virtual display; one browser per person (SPEC §3.4)
     supervisor = (root / "deploy/browser/supervisor.mjs").read_text()
     for flag in ("--headless", "--user-agent", "--viewport-size", "--shared-browser-context"):

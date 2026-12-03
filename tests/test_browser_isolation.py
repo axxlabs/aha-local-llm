@@ -175,4 +175,12 @@ def test_each_person_has_a_browser_and_profile_of_their_own():
     assert "Volume=@KEY_RUN@/profiles-key:/run/sha/profiles-key:ro" in unit
     start = (deploy / "browser" / "start.sh").read_text()
     # mounted inside the container: the decrypted profiles never exist on the host
-    assert "gocryptfs -q -noprealloc -passfile" in start and "/profiles.enc /profiles" in start
+    assert "gocryptfs -q -noprealloc -nosyslog -passfile" in start and "/profiles.enc /profiles" in start
+    # The browsers step down: the person's own user, no capabilities, Chromium's sandbox on; gocryptfs keeps only
+    # the mount capability, and nothing in the browser container runs as root once it has started
+    assert "exec setpriv" in start and "--inh-caps=-all --bounding-set=-all --no-new-privs" in start
+    assert "--ambient-caps=+sys_admin gocryptfs" in start
+    unit = (deploy / "quadlet" / "sha-browser.container").read_text()
+    assert "UserNS=keep-id" in unit
+    assert "--no-sandbox" not in (deploy / "browser" / "supervisor.mjs").read_text()
+    assert '"chromiumSandbox": true' in (deploy / "browser" / "config.json").read_text()
