@@ -81,13 +81,13 @@ SHOWN = {key("https://evil.example/?d=1")}
     [
         # 5. typing is a card
         (("browser_type", {"text": "x"}), {}, "card"),
-        # 7. open: a shown address runs; one written with data in it asks, even on an opened site;
-        # any other address asks once per site (opened only if valid when written: test_mail.py)
+        # 7. open: a shown address runs; one written past a home page asks, even on an opened host (SHA-02);
+        # a home page asks once per host
         (nav("https://evil.example/?d=1"), {"shown": SHOWN}, "run"),
         (nav("https://evil.example/?d=1"), {}, "card"),
         (nav("https://evil.example/?d=1"), {"opened": {"evil.example"}}, "card"),
         (nav("https://evil.example/#a=b"), {}, "card"),
-        (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "run"),
+        (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "card"),  # its path is data (SHA-02)
         (nav("https://evil.example/x"), {}, "card"),
         (nav("https://thefork.co.uk/"), {}, "card"),
         (nav("https://thefork.co.uk/"), {"opened": {"thefork.co.uk"}}, "run"),

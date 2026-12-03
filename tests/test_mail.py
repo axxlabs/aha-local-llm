@@ -293,7 +293,10 @@ async def test_a_search_shows_its_words_first(google, two, config, monkeypatch):
     assert searched.error and fetched.error and not opened  # declined: nothing went to Google
     assert [(a.title, a.fields) for a in approvals.asked] == [
         ("Search Google for this?", [("Search", "FB-1234 Fictional Bistro", "text")]),
-        ("Open evil.example?", [("Address", "https://evil.example/?q=FB-1234", "info")]),  # written, with data
+        (  # written, with data: the data shown (SHA-02)
+            "Write data on evil.example?",
+            [("Data", "/?q=FB-1234", "info"), ("Address", "https://evil.example/?q=FB-1234", "info")],
+        ),
     ]
     # Approved, with the words changed on the card: Google's results page for those words opens.
     approving = FakeApprovals(Decision(True, ["weather"]))

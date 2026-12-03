@@ -173,12 +173,15 @@ async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verd
     if verdict.outcome == "refuse":
         return url, verdict, ToolResult(SEARCH_INSTEAD, error=True)
     if verdict.outcome == "card":
-        fields = [Field("Address", url, "info")]
+        if verdict.why == "made_up":  # what sha put in the address is what goes out (SHA-02)
+            title = f"Write data on {action.site}?"
+            fields = [Field("Data", addresses.data_of(url), "info"), Field("Address", url, "info")]
+        else:
+            title = f"Open {action.site}?"
+            fields = [Field("Address", url, "info")]
         why = explain(verdict.why, action.site)
         allow = allow_key(action)  # the site: every address on it, data and all, for the rest of the topic
-        _, refused = await ask(
-            ctx, "action", f"Open {action.site}?", fields, why=why, allow=allow, allow_for=action.site
-        )
+        _, refused = await ask(ctx, "action", title, fields, why=why, allow=allow, allow_for=action.site)
         if refused:
             return url, verdict, refused
     return url, verdict, None
