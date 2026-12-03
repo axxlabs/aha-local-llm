@@ -104,7 +104,8 @@ class Session:
     photos: list[Image] = field(default_factory=list)  # their photos, for the next model call
     sent: int = 0  # messages sent to them, to know whether they've heard back in a task
     last_prompt: list[dict] | None = None  # the task's latest model request: its title is asked at the end
-    last_tokens: int = 0  # that request's prompt tokens: how full the context got (SPEC §7.4 "Context used")
+    last_tokens: int = 0  # that request's prompt tokens (SPEC §7.4 "The prompt bar")
+    last_task_len: int = 0  # its task's messages then: where the request's own part starts
 
     def reset(self) -> None:
         """Drop what's waiting (Stop, Clear history, the account deleted)."""
@@ -621,8 +622,12 @@ class Agent:
             answer = messages.split_replies(answer)[0]  # the buttons aren't part of what was said
             account.transcript({"kind": "answer", "text": answer, **({"ended": ended} if ended else {})})
             context.record_turn(account, topic, asked, answer, record, steps)
-            if topic and (used := self.session(account).last_tokens):
-                topics.set_used(account, topic, used, await self.llm.context_tokens(self.config.context_tokens))
+            session = self.session(account)
+            if topic and session.last_tokens and session.last_prompt:
+                parts = context.prompt_parts(
+                    session.last_prompt, session.last_task_len, self.registry.specs(), session.last_tokens
+                )
+                topics.set_prompt(account, topic, parts, await self.llm.context_tokens(self.config.context_tokens))
             # The task's last request, still cached in the person's slot: the topic's title and memory entry are
             # asked at its end, so they cost only their own words (SPEC §3.2 "Cache slots", §5.4, §7.4).
             prompt, self.session(account).last_prompt = self.session(account).last_prompt, None
@@ -774,6 +779,7 @@ class Agent:
             reply = await self.llm.chat(msgs, tools, who=account.address)
             self.session(account).last_tokens = reply.prompt_tokens
             self.session(account).last_prompt = msgs  # the title is asked at its end (SPEC §4.1, §7.4)
+            self.session(account).last_task_len = len(task)
             kind = ("wake" if job else "request") + (" first" if not called else " step")
             called = True
             self.cache.add(kind, reply.prompt_tokens, reply.cached_tokens, reply.timings.get("prompt_ms", 0))

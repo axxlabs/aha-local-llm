@@ -228,6 +228,31 @@ def prompt_record(msgs: list[dict], task_len: int, tools: list[str]) -> dict:
 
 _ALONE = ("System prompt", "Context", "Cut here", "sha's notes on this topic", "This message")
 
+# The prompt bar's parts (SPEC §7.4 "The prompt bar"), in its order, from Details' sections.
+PARTS = ("system", "tools", "context", "topic", "notes", "request")
+_PART_OF = (
+    ("System prompt", "system"),
+    ("Context", "context"),
+    ("The topic", "topic"),
+    ("Cut here", "topic"),
+    ("sha's notes", "notes"),
+    ("This message", "request"),
+    ("This request", "request"),
+)
+
+
+def prompt_parts(msgs: list[dict], task_len: int, tools: list[dict], total: int) -> list[list]:
+    """What a model call held, by part, in tokens: estimated from each section's characters (and the tool
+    definitions'), scaled to the call's real prompt tokens (`total`) so they add up to it."""
+    est = dict.fromkeys(PARTS, 0.0)
+    est["tools"] = len(json.dumps(tools, ensure_ascii=False)) / CHARS_PER_TOKEN
+    for section in prompt_record(msgs, task_len, [])["messages"]:
+        kind = next((k for prefix, k in _PART_OF if section["label"].startswith(prefix)), "request")
+        est[kind] += section["chars"] / CHARS_PER_TOKEN
+    whole = sum(est.values())
+    scale = total / whole if total > 0 and whole > 0 else 1.0
+    return [[k, round(est[k] * scale)] for k in PARTS if round(est[k] * scale) > 0]
+
 
 def _sections(parts: list[dict]) -> list[dict]:
     """The topic's messages grouped around the cut, so the prompt's shape shows at a glance (2026-12-03: one part per

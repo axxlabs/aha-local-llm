@@ -236,7 +236,8 @@
       "state",
       "last",
       "question?",
-      "schedule?"
+      "schedule?",
+      "prompt?"
     ],
     "topic_idle": [
       "idle_after"

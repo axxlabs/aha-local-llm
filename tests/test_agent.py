@@ -463,8 +463,9 @@ async def test_stop_says_stopped_in_the_stopped_runs_topic_never_outside_one(age
     assert [(m.text, m.topic) for m in said] == [(messages.STOPPED, 7), (messages.NOTHING_TO_STOP, 7)]
 
 
-async def test_a_topic_says_how_full_its_latest_request_got(agent, llm, chat, accounts):
-    """SPEC §7.4 "Context used": the last model call's prompt tokens over the window, in percent, on the topic."""
+async def test_a_topic_keeps_what_its_latest_request_held_by_part(agent, llm, chat, accounts):
+    """SPEC §7.4 "The prompt bar": the last model call's prompt tokens split into its parts, which add up to them,
+    with the window, on the topic and in its `topic` item; no percentage any more."""
     from sha_local.llm import Reply
 
     fe = person(accounts)
@@ -473,8 +474,11 @@ async def test_a_topic_says_how_full_its_latest_request_got(agent, llm, chat, ac
     await agent.inbound(fe, "hello", topic=topics.new(fe))
     await settle(agent)
     n = max(int(k) for k in topics.load(fe)["topics"])
-    assert topics.get(fe, n)["used"] == 25
-    assert topics.for_app(topics.get(fe, n))["used"] == 25
+    prompt = topics.for_app(topics.get(fe, n))["prompt"]
+    kinds = [k for k, _ in prompt["parts"]]
+    assert prompt["window"] == window and kinds[:3] == ["system", "tools", "context"] and kinds[-1] == "request"
+    assert abs(sum(t for _, t in prompt["parts"]) - window // 4) <= len(kinds)  # adds up, give or take rounding
+    assert "used" not in topics.get(fe, n)
 
 
 async def test_the_topic_memory_is_asked_at_the_end_of_the_persons_cached_prompt(agent, llm, chat, accounts):

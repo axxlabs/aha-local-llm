@@ -110,10 +110,11 @@ def set_title(account, n: int, title: str) -> dict | None:
     return update(account, n, lambda e: {**e, "title": title}) if title else get(account, n)
 
 
-def set_used(account, n: int, tokens: int, window: int) -> dict | None:
-    """How full the context window got in the topic's latest request, in percent (SPEC §7.4 "Context used")."""
-    pct = max(0, min(100, round(100 * tokens / window))) if window > 0 else 0
-    return update(account, n, lambda e: {**e, "used": pct})
+def set_prompt(account, n: int, parts: list[list], window: int) -> dict | None:
+    """What the topic's latest request's last model call held, by part, and the window it fits in (SPEC §7.4 "The
+    prompt bar")."""
+    prompt = {"window": int(window), "parts": parts}
+    return update(account, n, lambda e: {**{k: v for k, v in e.items() if k != "used"}, "prompt": prompt})
 
 
 def wait_on_person(account, n: int, question: str) -> dict | None:
@@ -164,8 +165,8 @@ def for_app(entry: dict) -> dict:
     }
     if entry.get("question"):
         out["question"] = entry["question"]
-    if isinstance(entry.get("used"), int):
-        out["used"] = entry["used"]
+    if isinstance(entry.get("prompt"), dict):
+        out["prompt"] = entry["prompt"]
     s = entry.get("schedule")
     if s:
         out["schedule"] = {
