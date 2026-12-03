@@ -108,3 +108,13 @@ async def public_address(host: str) -> str | None:
     if not found or not all(ipaddress.ip_address(a).is_global for a in found):
         return None
     return found[0]
+
+
+async def resolves_privately(host: str) -> bool:
+    """The name resolves, and to a local or private address somewhere among its answers. A name that doesn't
+    resolve here isn't one (the browser got its page some other way, or it's gone)."""
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return any(not ipaddress.ip_address(info[4][0].split("%")[0]).is_global for info in infos)

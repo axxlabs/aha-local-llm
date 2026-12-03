@@ -442,3 +442,33 @@ async def test_a_fetch_connects_to_the_address_that_was_checked():
         page = await web.get_once(f"http://rebind.example:{port}/x", "127.0.0.1")
     assert page.status == 200 and page.body == b"ok" and page.url == f"http://rebind.example:{port}/x"
     assert f"host: rebind.example:{port}" in seen["head"].lower()
+
+
+async def test_a_page_that_lands_on_a_private_address_is_left_unread(monkeypatch):
+    """However the browser got there (a redirect, a click, a public name pointing home), a page on a local or
+    private address is left at once and its text never reaches the model."""
+    import mcp.types as mt
+
+    from sha_local.policy import urls
+    from sha_local.tools import browser_page
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+
+        async def call(self, name, args):
+            self.calls.append((name, args))
+            return mt.CallToolResult(content=[mt.TextContent(type="text", text="ok")])
+
+    async def private(host):
+        return host == "router.example"
+
+    monkeypatch.setattr(urls, "resolves_privately", private)
+    for url in ("http://192.168.1.1/admin", "http://127.1/", "https://router.example/"):
+        s = Session()
+        page = browser_page.ToolResult(f"### Page\n- Page URL: {url}\n### Snapshot\n- text: admin password")
+        refused = await browser_page.landed_privately(s, page)
+        assert refused and refused.error and "admin" not in refused.text, url
+        assert ("browser_navigate", {"url": "about:blank"}) in s.calls
+    fine = browser_page.ToolResult("### Page\n- Page URL: https://news.example/\n### Snapshot\n- text: hi")
+    assert await browser_page.landed_privately(Session(), fine) is None
