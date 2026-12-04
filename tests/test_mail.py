@@ -383,7 +383,7 @@ async def test_a_new_email_needs_a_subject(google, two, config):
 
 
 async def test_a_search_is_googles_own_page_read_in_the_browser(two, config):
-    """SPEC §3.4 "Web search": Google's results page, its answer box first, in the compact view; not a list of
+    """SPEC §3.4 "Web search": Google's results page, its answer box first, as Playwright's YAML; not a list of
     links (seen: a drive time took three cards, then a typed search on google.com, to reach Google's answer)."""
     import mcp.types as mt
 
@@ -402,7 +402,10 @@ async def test_a_search_is_googles_own_page_read_in_the_browser(two, config):
     ctx.browser = Browser()
     result = await web.web_search({"query": "drive time"}, ctx)
     assert result.text.startswith("Google's results for “drive time”")
-    assert "## 11 min (3.4 km)" in result.text and "[Directions](e6)" in result.text
+    assert (
+        '- heading "11 min (3.4 km)" [level=2] [ref=e5]' in result.text
+        and '- link "Directions" [ref=e6]' in result.text
+    )
     assert not ctx.task.opened_hosts  # a search opens nothing: no Google host is vouched for
 
 
