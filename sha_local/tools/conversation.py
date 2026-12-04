@@ -91,6 +91,18 @@ async def topic_read(args: dict, ctx: ToolContext) -> ToolResult:
     return ToolResult("\n".join(out))
 
 
+async def topic_rename(args: dict, ctx: ToolContext) -> ToolResult:
+    """The topic this run works in, renamed as the person asked (SPEC §4.1): their name stays."""
+    from ..titles import clean
+
+    title = clean(" ".join(str(args.get("title", "")).split()))
+    if not title:
+        return ToolResult(f"Give a short title, at most {topics.MAX_TITLE} characters.", error=True)
+    if topics.set_title(ctx.account, ctx.task.topic, title, named=True) is None:
+        return ToolResult("There's no topic to rename here.", error=True)
+    return ToolResult(f"Renamed the topic to “{title}”.")
+
+
 async def message_user(args: dict, ctx: ToolContext) -> ToolResult:
     text = str(args.get("text", "")).strip()
     if not text:
@@ -124,6 +136,14 @@ def register(reg: Registry) -> None:
             "working in.",
             params(["number"], number={"type": "integer", "description": "The topic's number"}),
             topic_read,
+        )
+    )
+    reg.add(
+        Tool(
+            "topic_rename",
+            "Rename the topic you're working in, when the user asks.",
+            params(["title"], title=string("The new title")),
+            topic_rename,
         )
     )
     reg.add(

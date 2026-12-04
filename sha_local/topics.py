@@ -105,9 +105,13 @@ def touch(account, n: int, ts: float | None = None) -> None:
     update(account, n, lambda e: {**e, "last": stamp}, quiet=True)
 
 
-def set_title(account, n: int, title: str) -> dict | None:
+def set_title(account, n: int, title: str, named: bool = False) -> dict | None:
+    """`named`: the person chose it (asked sha to rename the topic): the model's title at the end of each request no
+    longer replaces it."""
     title = " ".join(title.split())[:MAX_TITLE]
-    return update(account, n, lambda e: {**e, "title": title}) if title else get(account, n)
+    if not title:
+        return get(account, n)
+    return update(account, n, lambda e: {**e, "title": title, **({"named": True} if named else {})})
 
 
 def set_prompt(account, n: int, parts: list[list], window: int) -> dict | None:

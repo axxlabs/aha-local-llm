@@ -19,13 +19,17 @@ def test_a_clean_title():
 
 def test_the_reply_gives_title_waiting_and_memory():
     T = titles.Topic
-    assert titles.parse("TITLE: Evri parcel tracking") == T("Evri parcel tracking", "", False)
-    assert titles.parse("**TITLE** - Flat Iron booking.") == T("Flat Iron booking", "", False)
-    assert titles.parse("Lisbon trip") == T("Lisbon trip", "", False)
+    assert titles.parse("TITLE: Evri parcel tracking\nMEMORY: none") == T("Evri parcel tracking", "", False)
+    assert titles.parse("**TITLE** - Flat Iron booking.").title == "Flat Iron booking"
+    assert titles.parse("Lisbon trip").title == "Lisbon trip"
     assert titles.parse("TITLE: Evri parcel\nWAITING: no\nMEMORY:\n- Tracking H01\n- Collect 26/11/2026") == T(
         "Evri parcel", "- Tracking H01\n- Collect 26/11/2026", False
     )
     assert titles.parse("TITLE: Trip\n**WAITING:** Yes\n**MEMORY:** none") == T("Trip", "", True)
+    # Not an answer to the question (seen 2026-12-04: a tool call written as text): no title, and no memory
+    # line, so the memory the topic had stays (None), never emptied
+    assert titles.parse('<tool>\n{"name": "browser_snapshot"}') == T("", None, False)
+    assert titles.parse("Lisbon trip").memory is None
 
 
 def test_the_question_quotes_the_message_and_never_asks_about_new_subjects():
@@ -88,3 +92,31 @@ async def test_each_topic_sees_only_its_own_turns(agent, llm, chat, accounts):
     await settle(agent)
     seen = str(llm.requests[-1]["messages"])
     assert "evri parcel" in seen and "Lisbon" not in seen
+
+
+async def test_a_reply_that_isnt_one_keeps_the_topics_title_and_memory_and_a_name_the_person_chose_stays(
+    agent, llm, chat, accounts
+):
+    """Seen 2026-12-04: the model answered the title question with a tool call as text; the topic was titled
+    "<tool>" and its memory emptied. And asked to rename the topic, it said it couldn't."""
+    from sha_local import context
+
+    fe = person(accounts)
+    llm.topic_reply = "TITLE: Waitrose trolley\nWAITING: no\nMEMORY:\n- Trolley: rice, foil"
+    llm.answer("Added.")
+    await agent.inbound(fe, "add rice and foil to my waitrose trolley")
+    await settle(agent)
+    n = chat.sent[-1].topic
+    llm.topic_reply = '<tool>\n{"name": "browser_snapshot"}'
+    llm.answer("Done.")
+    await agent.inbound(fe, "and milk", topic=n)
+    await settle(agent)
+    assert topics.get(fe, n)["title"] == "Waitrose trolley"
+    assert context.topic_memory(fe, n) == "- Trolley: rice, foil"
+    # The person asks for a name: the tool sets it, and the model's titles no longer replace it.
+    llm.call("topic_rename", title="Waitrose")
+    llm.answer("Renamed.")
+    llm.topic_reply = "TITLE: Waitrose milk and rice\nWAITING: no\nMEMORY: none"
+    await agent.inbound(fe, "rename this topic to Waitrose", topic=n)
+    await settle(agent)
+    assert topics.get(fe, n)["title"] == "Waitrose" and topics.get(fe, n)["named"] is True

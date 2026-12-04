@@ -460,6 +460,11 @@ def save_topic(account: Account, n: int, title: str, text: str, started: float =
     account.save_context(conv)
 
 
+def topic_memory(account: Account, n: int) -> str:
+    """Topic n's memory entry, "" if it has none."""
+    return next((e["text"] for e in account.load_context()["topics"] if e.get("n") == n), "")
+
+
 def forget_topic(account: Account, topic_id: str) -> bool:
     conv = account.load_context()
     kept = [e for e in conv["topics"] if e.get("id") != topic_id]

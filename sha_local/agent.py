@@ -663,9 +663,13 @@ class Agent:
             return
         self.cache.add("title", reply.prompt_tokens, reply.cached_tokens, reply.timings.get("prompt_ms", 0))
         found = titles.parse(reply.content or "")
-        entry = topics.set_title(account, topic, found.title) if found.title else topics.get(account, topic)
+        named = (topics.get(account, topic) or {}).get("named")  # the person named it: the model doesn't rename it
+        entry = (
+            topics.set_title(account, topic, found.title) if found.title and not named else topics.get(account, topic)
+        )
         title = (entry or {}).get("title", "")
-        context.save_topic(account, topic, title, found.memory)
+        memory = found.memory if found.memory is not None else context.topic_memory(account, topic)
+        context.save_topic(account, topic, title, memory)
         if waits and found.waiting:
             topics.wait_on_person(account, topic, answer)
 

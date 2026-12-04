@@ -43,28 +43,32 @@ class Topic:
     """The model's reply to ASK."""
 
     title: str
-    memory: str  # the topic's memory entry, "" for none
+    # the topic's memory entry, "" for none; None when the reply has no MEMORY: line (not an answer to the question:
+    # seen 2026-12-04, a tool call written as text): the memory it had stays
+    memory: str | None
     waiting: bool  # the last answer waits for the person's reply: the topic shows under Needs input (SPEC §4.1)
 
 
 def parse(text: str) -> Topic:
     parts = MEMORY.split(text.strip(), maxsplit=1)
-    head, memory = (parts[0], parts[1]) if len(parts) == 2 else (text, "")
+    head, memory = (parts[0], parts[1]) if len(parts) == 2 else (text, None)
     lines = [x for x in head.strip().splitlines() if x.strip()]
     line = lines[0] if lines else ""
     m = TITLE.match(line)
     waiting = any(WAITING.match(x) for x in lines[1:])
-    memory = memory.strip()
-    if memory.lower().rstrip(".") in ("none", "nothing", "n/a"):
-        memory = ""
+    if memory is not None:
+        memory = memory.strip()
+        if memory.lower().rstrip(".") in ("none", "nothing", "n/a"):
+            memory = ""
     return Topic(clean(line[m.end() :] if m else line), memory, waiting)
 
 
 def clean(text: str) -> str:
-    """The model's title as plain text, or "" if it isn't one (the app then uses the first words)."""
+    """The model's title as plain text, or "" if it isn't one (the app then uses the first words): no brackets or
+    braces, which are markup (seen 2026-12-04: "<tool>", a tool call written as text)."""
     line = next((x for x in text.strip().splitlines() if x.strip()), "")
     line = re.sub(r"^(?:title|titel|título|titre)\s*:\s*", "", line.strip(), flags=re.I)
     line = line.strip(" \t\"'“”‘’`*_#").rstrip(".").strip()
-    if not line or len(line.split()) > 10 or len(line) > MAX_TITLE or "[" in line:
+    if not line or len(line.split()) > 10 or len(line) > MAX_TITLE or any(c in line for c in "[]<>{}"):
         return ""
     return line
