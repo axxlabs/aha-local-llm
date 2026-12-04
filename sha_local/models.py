@@ -33,6 +33,7 @@ class Model:
 MODELS: dict[str, Model] = {
     "qwen3.6-35b": Model("Qwen3.6 35B", "The best model for a 16 GB graphics card."),
     "qwen3.6-35b-8gb": Model("Qwen3.6 35B (8 GB)", "The same model for an 8 GB graphics card: slower."),
+    "qwen3.8-27b": Model("Qwen3.8 27B (trial)", "Better at browsing, a little slower; a 64k context."),
 }
 
 

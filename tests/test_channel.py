@@ -375,6 +375,12 @@ async def test_settings_show_the_households_model(tmp_path):
             "note": "The same model for an 8 GB graphics card: slower.",
             "ready": False,
         },
+        {
+            "id": "qwen3.8-27b",
+            "name": "Qwen3.8 27B (trial)",
+            "note": "Better at browsing, a little slower; a 64k context.",
+            "ready": False,
+        },
     ]
     await phone.send({"t": "model_set", "model": "qwen3.6-35b-8gb"})
     assert phone.inbox() == [{"t": "error", "code": "bad_model"}]

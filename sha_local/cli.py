@@ -52,9 +52,12 @@ MODELS_INI = HOME_CONFIG.parent / "models.ini"  # deploy/models.ini with the pre
 # Model files at a fixed revision of their repository, never a moving branch, and checked against these hashes
 # after download: the release that names them is signed, so the files are as good as signed too.
 QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c"
+QWEN38 = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9"
 FILE_SHA256 = {
     "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
     "Qwen3.6-35B-A3B-mmproj-F16.gguf": "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f",
+    "Qwen3.8-27B-UD-IQ3_S.gguf": "d847e2c1e4aa276e4b7b8e9ad7628050e61e165d49ab995407bc36677a6f3864",
+    "Qwen3.8-27B-mmproj-F16.gguf": "cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e",
 }
 MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision projector (SPEC §3.2)
     "qwen3.6-35b": {
@@ -64,6 +67,10 @@ MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision pro
     "qwen3.6-35b-8gb": {  # the same files, in a preset for an 8 GB card
         "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
         "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
+    },
+    "qwen3.8-27b": {  # on trial (2026-12-04): first in the browsing bench
+        "Qwen3.8-27B-UD-IQ3_S.gguf": f"{QWEN38}/Qwen3.8-27B-UD-IQ3_S.gguf",
+        "Qwen3.8-27B-mmproj-F16.gguf": f"{QWEN38}/mmproj-F16.gguf",
     },
 }
 BROWSER_CONFIG = HOME_CONFIG.parent / "browser.json"  # the browser's Playwright MCP configuration (SPEC §3.7)
@@ -826,7 +833,7 @@ def cmd_update(a) -> None:
 
 # What each model needs of the machine (SPEC §3.9 `sha preflight`): graphics memory and free disk, in GB. The
 # 8 GB preset's are an estimate, not yet measured.
-MODEL_NEEDS = {"qwen3.6-35b": (16, 30), "qwen3.6-35b-8gb": (8, 30)}
+MODEL_NEEDS = {"qwen3.6-35b": (16, 30), "qwen3.6-35b-8gb": (8, 30), "qwen3.8-27b": (16, 15)}
 
 
 def preflight_checks(models: Path, model: str = "qwen3.6-35b") -> list[tuple[str, bool, str]]:
