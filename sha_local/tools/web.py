@@ -11,6 +11,7 @@ import trafilatura
 
 from .. import RELEASE_NUMBER
 from ..approvals import Field
+from ..policy.addresses import PAGE_URL
 from ..policy.gate import Action, explain
 from ..policy.urls import check_url, host_of, public_address
 from . import guard
@@ -34,12 +35,19 @@ HEADERS = {
 async def fetch_url(args: dict, ctx: ToolContext) -> ToolResult:
     """fetch_url's address through the gate (SPEC §5.2), then read; one the model wrote itself is kept only if it's
     valid (guard.unless_valid)."""
+    from .browser_page import REF, link_address
+
     url = str(args.get("url", "")).strip()
+    by_ref = REF.match(url)
+    if by_ref:  # a link on the page in view, by its reference: its address as the page has it
+        url = link_address(ctx, by_ref.group(1)) or ""
+        if not url:
+            return ToolResult(f"No link {by_ref.group(1)} on the page in view.", error=True)
     url, verdict, refused = await guard.open_address(ctx, url, "fetch_url")
     if refused:
         return refused
     result = guard.unless_valid(verdict, url, await read(url, ctx))
-    if not result.error:
+    if not result.error and not by_ref:  # a link followed opens its page's site, not the redirect's (google.com)
         guard.opened(ctx, url)
     return result
 
@@ -75,8 +83,8 @@ async def web_search(args: dict, ctx: ToolContext) -> ToolResult:
     # dec › jens..."): seen 2026-12-04, the model rebuilt addresses from it for fetch_url, wrong ones, each a card.
     # A click follows the redirect to the real page.
     result.text = (
-        f"Google's results for “{query}” (its answer box, when it has one, comes first; open a result by clicking "
-        f"it):\n{result.text}"
+        f"Google's results for “{query}” (its answer box, when it has one, comes first; read a result with "
+        f"fetch_url on its reference, e.g. e12):\n{result.text}"
     )
     return result
 
@@ -129,13 +137,14 @@ async def read_with_browser(url: str, ctx: ToolContext, why: str) -> ToolResult:
     result = to_result(await ctx.browser.call("browser_navigate", {"url": url}))
     annotate(ctx, result)  # a sign-in form or a human check on it is said here too (SPEC §3.4)
     status = http_status(result.text)
+    landed = (m.group(1) if (m := PAGE_URL.search(result.text)) else "") or url  # after any redirect
     if ctx.task.challenge_page:  # an "are you human?" check: the person can do it on a card (SPEC §3.4)
-        ctx.task.opened_hosts.add(host_of(url))
+        ctx.task.opened_hosts.add(host_of(landed))
         return result
     if result.error or (status and status >= 400):
         also = f"answered HTTP {status} to the browser too" if status else "and the browser failed too"
         return ToolResult(f"Couldn't read {url}: {why}, {also}. {CANT_TELL}", error=True)
-    ctx.task.opened_hosts.add(host_of(url))
+    ctx.task.opened_hosts.add(host_of(landed))
     for_model(ctx, result)
     result.text = f"(Read with the browser because {why}.)\n{result.text}"
     return result
@@ -222,7 +231,7 @@ def register(reg: Registry) -> None:
             "web_search",
             "Search the web with Google. Returns Google's results page: its answer box first when it has one "
             "(directions and travel times, weather, opening hours, prices, flights, scores, conversions), then "
-            "the results. Open a result by clicking it: its links hold no address.",
+            "the results. Read a result with fetch_url on its reference: its links hold no address.",
             params(["query"], query=string("Specific search words, e.g. 'Flat Iron Kings Cross opening hours'")),
             web_search,
             shows=True,
@@ -233,7 +242,7 @@ def register(reg: Registry) -> None:
             "fetch_url",
             "Read a web page: returns its main text, title and date. Use it to check facts and "
             "numbers on the actual page.",
-            params(["url"], url=string("The page's full http(s) address")),
+            params(["url"], url=string("The page's full http(s) address, or a link's reference on the page in view")),
             fetch_url,
             shows=True,
         )

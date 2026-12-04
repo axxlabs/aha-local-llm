@@ -175,3 +175,41 @@ def test_a_search_engines_home_page_is_an_open_not_a_search():
     assert not addresses.is_search("https://duckduckgo.com/")
     assert addresses.is_search("https://www.google.com/search?q=drive+time")
     assert addresses.is_search("https://duckduckgo.com/?q=foil")
+
+
+RESULTS = """### Page
+- Page URL: https://www.google.com/search?q=jensen+huang
+### Snapshot
+```yaml
+- link [ref=f2e475] [cursor=pointer]:
+  - /url: /goto?url=CAESlAEBxCJF18Hkqk&gsessionid=x
+  - heading "The six biggest moments from Jensen Huang's grilling in ..." [level=3] [ref=f2e476]
+- generic [ref=f2e485]: https://www.theguardian.com › technology › dec › jens...
+```"""
+
+
+async def test_fetch_url_reads_a_search_result_by_its_reference_with_no_card(accounts, config, monkeypatch):
+    """Seen 2026-12-04, three topics running: Google's results hold only its redirects (`/goto?url=<token>`) and a
+    breadcrumb, so the model wrote the addresses for fetch_url, wrong, each a "Write data on" card. fetch_url takes
+    the result's reference instead: the link as the page has it, shown, so no card, and google.com isn't opened."""
+    from sha_local.tools.browser_page import annotate
+
+    fe = person(accounts)
+    approvals = FakeApprovals()
+    ctx = ctx_for(fe, config, approvals)
+    page = ToolResult(RESULTS, kind="page")
+    annotate(ctx, page)
+    addresses.remember(ctx.task.seen_urls, RESULTS)  # web_search shows its results
+    read_urls = []
+
+    async def read(url, ctx):
+        read_urls.append(url)
+        return ToolResult("The six biggest moments…\nhttps://www.theguardian.com/technology/2026/dec/03/x", kind="page")
+
+    monkeypatch.setattr(web, "read", read)
+    result = await web.fetch_url({"url": "f2e475"}, ctx)
+    assert not result.error and approvals.asked == []
+    assert read_urls == ["https://www.google.com/goto?url=CAESlAEBxCJF18Hkqk&gsessionid=x"]
+    assert "google.com" not in ctx.task.opened_hosts and "www.google.com" not in ctx.task.opened_hosts
+    missing = await web.fetch_url({"url": "e999"}, ctx)
+    assert missing.error and "No link e999" in missing.text
