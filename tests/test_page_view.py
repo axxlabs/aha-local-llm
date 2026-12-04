@@ -4,10 +4,11 @@
 page in parts, the whole one for the harness."""
 
 import mcp.types as mt
+import yaml
 
 from sha_local.policy import addresses
 from sha_local.tools.browser_page import call_with_snapshot, normalise_targets
-from sha_local.tools.page_view import PART_CHARS, browser_read_more, prune, split, view
+from sha_local.tools.page_view import PART_CHARS, browser_read_more, prune, shorten, split, view
 from sha_local.tools.registry import TaskState, ToolContext
 
 from .conftest import person
@@ -39,19 +40,38 @@ def test_the_page_is_playwrights_yaml_less_the_lines_that_say_nothing():
         '    - link "Kitchen Foil 30m" [ref=e3] [cursor=pointer]:\n'
         "      - /url: /foil\n"
         "      - generic [ref=e4]\n"
+        "      - generic [ref=e8]: Kitchen Foil 30m\n"
         "  - generic [ref=e5]: £5.30\n"
         "- img [ref=e6]\n"
         '- generic "Archived" [ref=e7] [cursor=pointer]'
     )
     assert prune(wrapped).splitlines() == [
-        '- link "Kitchen Foil 30m" [ref=e3] [cursor=pointer]:',  # its nameless boxes gone, it moves up
-        "  - /url: /foil",
-        "- generic [ref=e5]: £5.30",  # a text stays
-        '- generic "Archived" [ref=e7] [cursor=pointer]',  # a name stays
+        '- link "Kitchen Foil 30m" [ref=e3]:',  # its nameless boxes gone; [cursor=pointer] says nothing on a link
+        "  - /url: /foil",  # the title under it, said by its name already, gone
+        "- generic: £5.30",  # a text stays; no reference: it can't be clicked
+        '- generic "Archived" [ref=e7] [cursor=pointer]',  # clickable by its pointer: both stay
     ]
-    assert prune(PRODUCT) == PRODUCT  # nothing in it says nothing: every line as Playwright wrote it
+    shown = prune(PRODUCT)
+    assert "- listitem:" in shown and '- heading "Kitchen Foil 30m" [level=2]' in shown  # no refs on these
+    assert '- button "Add Kitchen Foil 30m to trolley" [ref=e26]: Add' in shown
+    assert 'textbox "Quantity" [ref=e28]: "1"' in shown and "'link \"Help: delivery\" [ref=e29]':" in shown
     clickable = "- generic [ref=e1] [cursor=pointer]:\n  - generic [ref=e2]: Natalia"
-    assert prune(clickable) == clickable  # something to click (WhatsApp's chat rows) stays
+    assert prune(clickable) == "- generic [ref=e1] [cursor=pointer]:\n  - generic: Natalia"  # WhatsApp's rows
+    for snapshot in (wrapped, PRODUCT, clickable):
+        yaml.safe_load(prune(snapshot))
+
+
+def test_a_long_address_keeps_its_path_and_short_values_and_still_opens():
+    """Google's tracking and /goto tokens were 39% of a results page (2026-12-04)."""
+    goto = "/goto?url=" + "C" * 120
+    search = "/search?q=foil&sxsrf=" + "A" * 60 + "&udm=2&ved=" + "x" * 40
+    assert shorten(goto) == "/goto?…"
+    assert shorten(search) == "/search?q=foil&udm=2…"
+    assert shorten("/a?b=1") == "/a?b=1" and shorten("https://x.example/" + "p" * 90) == "https://x.example/" + "p" * 90
+    short: dict = {}
+    shown = prune(f'- link "Result" [ref=e1]:\n  - /url: {goto}', short)
+    assert shown.endswith("/url: /goto?…") and short == {"/goto?…": goto}
+    yaml.safe_load(shown)
 
 
 def test_each_part_of_a_long_page_is_valid_yaml_with_its_parents():
@@ -89,7 +109,7 @@ async def test_the_harness_reads_the_whole_snapshot_and_the_model_the_pruned_one
     result = await call_with_snapshot(
         Session(page("- generic [ref=e1]:\n" + PRODUCT.replace("\n", "\n  "))), "browser_snapshot", {}, ctx
     )
-    assert "```yaml\n- listitem [ref=e20]:" in result.text and "generic [ref=e1]" not in result.text
+    assert "```yaml\n- listitem:" in result.text and "generic [ref=e1]" not in result.text
     assert "[ref=e26]" in ctx.task.ref_lines["e26"]  # the card checks and labels use the page's own lines
     assert "/ecom/products/kitchen-foil/123" in ctx.task.last_snapshot
     assert ctx.task.page_url == "https://shop.example/foil"

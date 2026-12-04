@@ -402,10 +402,7 @@ async def test_a_search_is_googles_own_page_read_in_the_browser(two, config):
     ctx.browser = Browser()
     result = await web.web_search({"query": "drive time"}, ctx)
     assert result.text.startswith("Google's results for “drive time”")
-    assert (
-        '- heading "11 min (3.4 km)" [level=2] [ref=e5]' in result.text
-        and '- link "Directions" [ref=e6]' in result.text
-    )
+    assert '- heading "11 min (3.4 km)" [level=2]' in result.text and '- link "Directions" [ref=e6]' in result.text
     assert not ctx.task.opened_hosts  # a search opens nothing: no Google host is vouched for
     # Kept, encrypted, as the browser gave it and as the model got it, the last 20 (to look at misreadings)
     kept = sorted((fe.dir / "searches").glob("*.json"))
