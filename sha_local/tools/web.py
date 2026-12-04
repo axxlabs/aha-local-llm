@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -43,7 +44,11 @@ async def fetch_url(args: dict, ctx: ToolContext) -> ToolResult:
     if by_ref:  # a link on the page in view, by its reference: its address as the page has it
         url = link_address(ctx, by_ref.group(1)) or ""
         if not url:
-            return ToolResult(f"No link {by_ref.group(1)} on the page in view.", error=True)
+            return ToolResult(
+                f"No link {by_ref.group(1)} on the page in view. A ref lasts only while its page is open: "
+                "search again, or open the page again, for new refs.",
+                error=True,
+            )
     url, verdict, refused = await guard.open_address(ctx, url, "fetch_url")
     if refused:
         return refused
@@ -153,21 +158,31 @@ async def read_with_browser(url: str, ctx: ToolContext, why: str) -> ToolResult:
     """Many sites block plain HTTP clients but not a real browser. The URL was already checked."""
     if ctx.browser is None:
         return ToolResult(f"Couldn't read {url}: {why}. Try the browser tools.", error=True)
-    from .browser_page import CANT_TELL, annotate, http_status, to_result
-    from .page_view import for_model
+    from .browser_page import CANT_TELL, call_with_snapshot, http_status
 
-    result = to_result(await ctx.browser.call("browser_navigate", {"url": url}))
-    annotate(ctx, result)  # a sign-in form or a human check on it is said here too (SPEC §3.4)
+    # In a tab of its own, closed after: the page in view and its refs stay as they were (2026-12-04: a fetch_url
+    # read with the browser left Google's results, the rest of the batch's refs then resolved on the new site, and
+    # a Google redirect showed as an address on banking.senate.gov)
+    task = ctx.task
+    kept = (task.page_url, dict(task.ref_lines), task.last_snapshot, task.sign_in_page, task.challenge_page)
+    tabs = (await call_with_snapshot(ctx.browser, "browser_tabs", {"action": "list"}, ctx)).text
+    current = next((int(m.group(1)) for m in re.finditer(r"^- (\d+): \(current\)", tabs, re.M)), None)
+    await ctx.browser.call("browser_tabs", {"action": "new"})
+    result = await call_with_snapshot(ctx.browser, "browser_navigate", {"url": url}, ctx)
     status = http_status(result.text)
-    landed = (m.group(1) if (m := PAGE_URL.search(result.text)) else "") or url  # after any redirect
-    if ctx.task.challenge_page:  # an "are you human?" check: the person can do it on a card (SPEC §3.4)
-        ctx.task.opened_hosts.add(host_of(landed))
+    landed = (m.group(1) if (m := PAGE_URL.search(result.full or result.text)) else "") or url  # after redirects
+    if task.challenge_page:  # an "are you human?" check: the person does it on a card, in this tab (SPEC §3.4)
+        task.opened_hosts.add(host_of(landed))
         return result
+    await ctx.browser.call("browser_tabs", {"action": "close"})
+    if current is not None:
+        await ctx.browser.call("browser_tabs", {"action": "select", "index": current})
+    task.page_url, task.ref_lines, task.last_snapshot, task.sign_in_page, task.challenge_page = kept
     if result.error or (status and status >= 400):
         also = f"answered HTTP {status} to the browser too" if status else "and the browser failed too"
         return ToolResult(f"Couldn't read {url}: {why}, {also}. {CANT_TELL}", error=True)
-    ctx.task.opened_hosts.add(host_of(landed))
-    for_model(ctx, result)
+    task.opened_hosts.add(host_of(landed))
+    task.parts_url, task.parts_fence = landed, "yaml"  # its parts, read on with browser_read_more
     result.text = f"(Read with the browser because {why}.)\n{result.text}"
     return result
 
@@ -236,15 +251,26 @@ async def read(url: str, ctx: ToolContext) -> ToolResult:
     final_url, ctype, body = page.url, page.ctype, page.body
     html = body.decode("utf-8", errors="replace")
     if "html" not in ctype and "xml" not in ctype:
-        return ToolResult(f"{final_url} ({ctype or 'unknown type'}):\n{html[:MAX_PAGE_CHARS]}", kind="page")
+        return ToolResult(f"{final_url} ({ctype or 'unknown type'}):\n{in_parts(ctx, html, final_url)}", kind="page")
     meta = trafilatura.extract_metadata(html)
     text = trafilatura.extract(html, url=final_url, include_tables=True, include_links=False, favor_recall=True)
     if not text:
         return await read_with_browser(final_url, ctx, "the page has no readable text without JavaScript")
     title = (meta.title if meta and meta.title else "") or final_url
     date = f"\nPage date: {meta.date}" if meta and meta.date else ""
-    cut = "\n[… page cut to fit]" if len(text) > MAX_PAGE_CHARS else ""
-    return ToolResult(f"{title}\n{final_url}{date}\n\n{text[:MAX_PAGE_CHARS]}{cut}", kind="page")
+    return ToolResult(f"{title}\n{final_url}{date}\n\n{in_parts(ctx, text, final_url)}", kind="page")
+
+
+def in_parts(ctx: ToolContext, text: str, url: str) -> str:
+    """A page's text, its first MAX_PAGE_CHARS; a longer one in parts that browser_read_more gives, never cut
+    (2026-12-04: a hearing's transcript was cut at 12,000 characters and the model couldn't read on)."""
+    from .page_view import more, split
+
+    parts = split(text, MAX_PAGE_CHARS)
+    if len(parts) < 2:
+        return text
+    ctx.task.page_parts, ctx.task.parts_url, ctx.task.parts_fence = parts, url, "text"
+    return parts[0] + more(1, len(parts))
 
 
 def register(reg: Registry) -> None:

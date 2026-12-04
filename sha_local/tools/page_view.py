@@ -208,7 +208,7 @@ def for_model(ctx: ToolContext, result: ToolResult) -> None:
         base = page.group(1) if page else ""
         ctx.task.short_urls[urljoin(base, cut)] = urljoin(base, url)
     if parts:  # a page with no snapshot (a tab list, a find) leaves the parts of the last page as they were
-        ctx.task.page_parts = parts
+        ctx.task.page_parts, ctx.task.parts_url, ctx.task.parts_fence = parts, ctx.task.page_url, "yaml"
 
 
 async def browser_read_more(args: dict, ctx: ToolContext) -> ToolResult:
@@ -218,8 +218,9 @@ async def browser_read_more(args: dict, ctx: ToolContext) -> ToolResult:
     except (TypeError, ValueError):
         n = 2
     if len(parts) < 2:
-        return ToolResult("The current page was shown whole: there's no more of it.", error=True)
+        return ToolResult("The latest page was shown whole: there's no more of it.", error=True)
     if not 2 <= n <= len(parts):
-        return ToolResult(f"The current page has parts 1 to {len(parts)}.", error=True)
+        return ToolResult(f"The latest page has parts 1 to {len(parts)}.", error=True)
     tail = more(n, len(parts)) if n < len(parts) else f"\n[Part {n} of {n}: the end of this page.]"
-    return ToolResult(f"- Page URL: {ctx.task.page_url}\n```yaml\n{parts[n - 1]}\n```{tail}", kind="page")
+    url, fence = ctx.task.parts_url or ctx.task.page_url, ctx.task.parts_fence
+    return ToolResult(f"- Page URL: {url}\n```{fence}\n{parts[n - 1]}\n```{tail}", kind="page")

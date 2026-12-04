@@ -72,7 +72,9 @@ class TaskState:
     last_snapshot: str = ""  # the latest page snapshot, to label approvals from the page itself
     page_url: str = ""  # the current page's address, from the browser
     ref_lines: dict[str, str] = field(default_factory=dict)  # elements seen on the current page: ref → its line
-    page_parts: list[str] = field(default_factory=list)  # the current page as the model reads it, part by part
+    page_parts: list[str] = field(default_factory=list)  # the latest long page or text, part by part
+    parts_url: str = ""  # whose parts they are: the page in view, or a page fetch_url read
+    parts_fence: str = "yaml"  # a page's snapshot is YAML; fetch_url's text is text
     # Addresses the page view shortened, as the model read them → as the page had them (tools/page_view.shorten)
     short_urls: dict[str, str] = field(default_factory=dict)
     ran: set[str] = field(default_factory=set)  # tools that ran without error in this task (set by the registry)

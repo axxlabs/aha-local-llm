@@ -75,6 +75,9 @@ class FakeBrowser:
         import mcp.types as mt
 
         self.calls.append((name, args))
+        if name == "browser_tabs":
+            listing = "- 0: (current) [Results](https://www.google.com/search?q=x)" if args["action"] == "list" else ""
+            return mt.CallToolResult(content=[mt.TextContent(type="text", text=listing)], isError=False)
         line = f"- HTTP status: {self.status}\n" if self.status else ""
         text = f"### Page\n- Page URL: {args['url']}\n{line}- Page Title: Laptop 13\n### Snapshot\nLaptop 13 Pro"
         return mt.CallToolResult(content=[mt.TextContent(type="text", text=text)], isError=False)
@@ -100,9 +103,19 @@ async def test_refused_or_timed_out_pages_are_read_with_the_browser(ctx, monkeyp
     monkeypatch.setattr(web, "public_address", public)
     monkeypatch.setattr(web, "get_once", once)
     bctx = browser_ctx(ctx, None)
+    bctx.task.page_url, bctx.task.ref_lines = "https://www.google.com/search?q=x", {"e196": '- link "A" [ref=e196]:'}
     r = await web.fetch_url({"url": "https://frame.work/gb/en/laptop13pro"}, bctx)
     assert not r.error and "Laptop 13 Pro" in r.text and f"HTTP {status}" in r.text
-    assert bctx.browser.calls[0][0] == "browser_navigate"
+    # In a tab of its own, closed after: the page in view and its refs as they were (2026-12-04: a batch of
+    # fetch_url refs on Google's results broke once one of them was read with the browser)
+    assert [(n, a.get("action")) for n, a in bctx.browser.calls] == [
+        ("browser_tabs", "list"),
+        ("browser_tabs", "new"),
+        ("browser_navigate", None),
+        ("browser_tabs", "close"),
+        ("browser_tabs", "select"),
+    ]
+    assert bctx.task.page_url == "https://www.google.com/search?q=x" and "e196" in bctx.task.ref_lines
 
 
 async def test_a_browser_http_error_is_reported_plainly(ctx, monkeypatch):
@@ -472,3 +485,24 @@ async def test_a_page_that_lands_on_a_private_address_is_left_unread(monkeypatch
         assert ("browser_navigate", {"url": "about:blank"}) in s.calls
     fine = browser_page.ToolResult("### Page\n- Page URL: https://news.example/\n### Snapshot\n- text: hi")
     assert await browser_page.landed_privately(Session(), fine) is None
+
+
+async def test_a_long_fetched_page_comes_in_parts_the_model_reads_on():
+    """2026-12-04: a hearing's transcript was cut at 12,000 characters and browser_read_more had nothing to give."""
+    from sha_local.tools.page_view import browser_read_more
+
+    task = TaskState(page_url="https://www.google.com/search?q=x")
+    ctx = SimpleNamespace(task=task)
+    text = "\n".join(f"Line {i}: {'transcript ' * 8}" for i in range(400))
+    first = web.in_parts(ctx, text, "https://news.example/transcript")
+    assert first.startswith("Line 0:") and "Part 1 of" in first and len(first) < web.MAX_PAGE_CHARS + 300
+    last = await browser_read_more({"part": len(task.page_parts)}, ctx)
+    assert "Line 399:" in last.text and "- Page URL: https://news.example/transcript\n```text" in last.text
+    assert task.page_url == "https://www.google.com/search?q=x"  # the page in view is still the results
+    assert web.in_parts(ctx, "short", "https://x.example/") == "short"
+
+
+async def test_a_ref_from_a_page_no_longer_open_says_so(ctx):
+    bctx = browser_ctx(ctx, None)
+    r = await web.fetch_url({"url": "e322"}, bctx)
+    assert r.error and "A ref lasts only while its page is open" in r.text
