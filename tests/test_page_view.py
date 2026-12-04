@@ -147,4 +147,6 @@ def test_a_link_to_another_site_shows_its_address_so_it_is_never_rebuilt():
     url = "https://www.theguardian.com/technology/2026/dec/03/jensen-huang-senate-hearing"
     assert f"(e40) {url}" in shown
     assert "maps.google.com" not in shown and "tbm=isch" not in shown and "goto" not in shown
+    # Google's own result: a link with no name, its title a heading inside it, labelled with that title
+    assert "[The six biggest moments from Jensen Huang's grilling in ...](e50)" in shown
     assert addresses.key(url) in addresses.seen_in(GOOGLE)

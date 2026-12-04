@@ -92,7 +92,7 @@ def compact(snapshot: str, page: str = "") -> str:
         elif role == "text":
             add(text, text)
         elif role in CLICKS and ref:
-            label = name or text
+            label = name or text or inner_words(lines, n)
             elsewhere = other_site(lines, n, page) if role == "link" else ""
             add(f"[{label}]({ref}){states}" + (f" {elsewhere}" if elsewhere else ""), label, keep=True)
         elif role in TOGGLES and ref:
@@ -109,6 +109,26 @@ def compact(snapshot: str, page: str = "") -> str:
         elif name and role not in QUIET:
             add(name, name)
     return "\n".join(out)
+
+
+def inner_words(lines: list[str], n: int) -> str:
+    """A link or button with no name of its own: the first words inside it (a heading, a text). Google's results are
+    such links, the title a heading inside: seen 2026-12-04, `[](f2e475)` apart from its title, and the model
+    wrote addresses from the breadcrumb below instead, four topics running."""
+    depth = len(lines[n]) - len(lines[n].lstrip())
+    for below in lines[n + 1 :]:
+        if len(below) - len(below.lstrip()) <= depth:
+            return ""
+        s = below.strip().removeprefix("- ")
+        if s.startswith("/"):
+            continue
+        m = LINE.match(s)
+        if not m:
+            return s.strip().strip('"')
+        name, text = (m.group(2) or "").replace('\\"', '"'), (m.group(4) or "").strip().strip('"')
+        if name or text:
+            return name or text
+    return ""
 
 
 def other_site(lines: list[str], n: int, page: str) -> str:

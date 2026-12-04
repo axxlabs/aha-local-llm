@@ -208,8 +208,9 @@ def made_up(url: str) -> str:
     home = addresses.home(url)
     return (
         f"Not opened: {url} isn't in anything you read in this task or the user sent, so you put it together "
-        f"yourself, and such addresses are usually wrong. Open the site's home page, {home}, and find the page from "
-        "there (its menus, links or search box), or search the web for it. Never write another address yourself."
+        f"yourself, and such addresses are usually wrong. A link on a page you read: fetch_url its reference (e12). "
+        f"Else: Open the site's home page, {home}, and find the page from there (its menus, links or search box), "
+        "or search the web for it. Never write another address yourself."
     )
 
 
