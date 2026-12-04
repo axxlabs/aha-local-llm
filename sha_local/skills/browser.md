@@ -8,7 +8,7 @@ tools: browser_
 This browser is the user's, on this computer; it keeps sign-ins.
 Use a specific tool when there is one; browse as a last resort. Never open email in the browser.
 
-- browser_navigate, then browser_snapshot. Click by reference: [Add to trolley](e12) is e12. Read long pages on with browser_read_more.
+- browser_navigate, then browser_snapshot. Click by reference: `- button "Add to trolley" [ref=e12]` is e12. Read long pages on with browser_read_more.
 - browser_take_screenshot when layout matters; only show_screenshot shows the user.
 - browser_mouse_click_xy only without a reference, from a fresh screenshot.
 - Check the page after each action. Never repeat one more than twice.
