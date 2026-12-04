@@ -22,3 +22,5 @@ Browser fallback (not linked, chat not found, error):
 - "Use here": ask first; it closes their other WhatsApp Web.
 - Open the chat from the list or search, then use the tools with its name.
 - No tools: read by snapshot; send by checking the name, typing, and pressing Enter.
+
+- A signature will be added automatically, do not remove it.
