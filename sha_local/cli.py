@@ -473,12 +473,12 @@ ExecStart=%h/releases/current/.venv/bin/sha update --timer
 """
 UPDATE_TIMER_UNIT = """\
 [Unit]
-Description=sha: look for a new release once a day
+Description=sha: look for a new release once an hour
 
 [Timer]
 OnBootSec=15min
-OnUnitActiveSec=1d
-RandomizedDelaySec=1h
+OnUnitActiveSec=1h
+RandomizedDelaySec=10min
 Persistent=true
 
 [Install]

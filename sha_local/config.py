@@ -58,7 +58,7 @@ SETTINGS = (
     Setting("agent", "history_sync_days", 30, "the most a device may cache or re-sync", "history_sync_days"),
     Setting("agent", "push_preview", False, "true: notifications show the first line of the reply", "push_preview"),
     Setting("update", "auto", True, "release installs: install a new release by itself when idle", "update_auto"),
-    Setting("update", "check", True, "release installs: ask GitHub once a day for a new release", "update_check"),
+    Setting("update", "check", True, "release installs: ask GitHub once an hour for a new release", "update_check"),
 )
 
 
