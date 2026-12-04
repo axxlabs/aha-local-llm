@@ -61,7 +61,7 @@ async def run_approved(session, name: str, args: dict, ctx: ToolContext) -> Tool
         pending: list = []
         for f in args["fields"]:
             text_field = isinstance(f, dict) and f.get("type") == "textbox" and isinstance(f.get("value"), str)
-            if text_field and human.is_ref(f.get("target")) and len(f["value"]) <= human.MAX_HUMAN_TYPING:
+            if text_field and human.is_ref(f.get("target")):
                 if pending:
                     filled = await call_with_snapshot(session, name, {**args, "fields": pending}, ctx)
                     if filled.error:

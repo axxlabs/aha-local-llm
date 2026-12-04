@@ -17,7 +17,6 @@ import re
 import mcp.types as mt
 
 REF = re.compile(r"^(?:f\d+)?e\d+$")  # Playwright MCP's snapshot references: e12, or f1e3 inside a frame
-MAX_HUMAN_TYPING = 200  # longer text is filled at once: one key at a time would take too long
 MAX_TAPS = 20
 
 

@@ -327,7 +327,7 @@ async def run_code(session, code: str) -> bool:
 
 async def human_type(session, ref: str, text: str, submit: bool, newline: str = "Enter") -> bool:
     """Type into a field one key at a time (SPEC §3.4). False if it couldn't: the caller falls back."""
-    if not human.is_ref(ref) or len(text) > human.MAX_HUMAN_TYPING:
+    if not human.is_ref(ref):
         return False
     return await run_code(session, human.type_code(ref, text, submit, newline=newline))
 
