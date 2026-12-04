@@ -117,3 +117,30 @@ def test_the_model_may_give_a_reference_as_the_view_writes_it():
     assert normalise_targets({"fields": [{"target": 'textbox "Name" (e3)'}]})["fields"][0]["target"] == "e3"
     css = "getByRole('button', { name: 'Submit' })"
     assert normalise_targets({"target": css})["target"] == css  # not a page line: left as it is
+
+
+GOOGLE = """- Page URL: https://www.google.com/search?q=jensen+huang+senate
+### Snapshot
+```yaml
+- link "Six biggest moments from Jensen Huang's grilling theguardian.com" [ref=e40] [cursor=pointer]:
+  - /url: https://www.theguardian.com/technology/2026/dec/03/jensen-huang-senate-hearing
+  - heading "Six biggest moments from Jensen Huang's grilling" [level=3] [ref=e41]
+- link "Images" [ref=e7] [cursor=pointer]:
+  - /url: /search?q=jensen+huang+senate&tbm=isch
+- link "Maps" [ref=e8] [cursor=pointer]:
+  - /url: https://maps.google.com/maps?q=x
+```"""
+
+
+def test_a_link_to_another_site_shows_its_address_so_it_is_never_rebuilt():
+    """Seen 2026-12-04 (topic 88): Google's results showed titles and breadcrumbs only, so the model rebuilt the
+    addresses for fetch_url: a 404 and a "Write data on" card. Another site's link now shows its address, the one
+    the harness keeps as shown; the page's own site's links (Images, Maps) stay clicks."""
+    from sha_local.policy import addresses
+    from sha_local.tools.page_view import view
+
+    shown, _ = view(GOOGLE)
+    url = "https://www.theguardian.com/technology/2026/dec/03/jensen-huang-senate-hearing"
+    assert f"(e40) {url}" in shown
+    assert "maps.google.com" not in shown and "tbm=isch" not in shown
+    assert addresses.key(url) in addresses.seen_in(GOOGLE)

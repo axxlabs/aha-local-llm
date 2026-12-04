@@ -12,8 +12,11 @@ harness keeps the whole snapshot for its own checks (refs, labels, sign-in forms
 from __future__ import annotations
 
 import re
+from urllib.parse import urljoin, urlsplit
 
 from ..context import CHARS_PER_TOKEN
+from ..policy.addresses import PAGE_URL, SNAPSHOT_LINK
+from ..policy.urls import site_of
 from .registry import ToolContext, ToolResult
 
 PART_TOKENS = 8_000  # one part of a long page
@@ -37,10 +40,12 @@ LINE = re.compile(r'^(\w+)(?: "((?:[^"\\]|\\.)*)")?((?: \[[^\]]*\])*)(?::\s?(.*)
 YAML = re.compile(r"```yaml\n(.*?)(?:```|\Z)", re.S)
 
 
-def compact(snapshot: str) -> str:
+def compact(snapshot: str, page: str = "") -> str:
     """A snapshot's YAML as the page's words: `[Add to trolley](e12)` for what can be clicked, `textbox "Email"
-    (e1): typed` for a field, `## Heading`, and the text. Indentation and addresses dropped; a name that a line
-    just before already says is dropped too."""
+    (e1): typed` for a field, `## Heading`, and the text. Indentation dropped; a name that a line just before
+    already says is dropped too. Addresses dropped, but a link's to another site than `page`'s: a search result's,
+    to open with fetch_url as it is (seen 2026-12-04: without it, it rebuilt the address from Google's breadcrumb
+    and title, a 404 and a "Write data on" card)."""
     out: list[str] = []
     recent: list[str] = []
 
@@ -89,7 +94,8 @@ def compact(snapshot: str) -> str:
             add(text, text)
         elif role in CLICKS and ref:
             label = name or text
-            add(f"[{label}]({ref}){states}", label, keep=True)
+            elsewhere = other_site(lines, n, page) if role == "link" else ""
+            add(f"[{label}]({ref}){states}" + (f" {elsewhere}" if elsewhere else ""), label, keep=True)
         elif role in TOGGLES and ref:
             add(f'{role} "{name or text}" ({ref}){states}', name or text, keep=True)
         elif role in INPUTS and ref:
@@ -104,6 +110,24 @@ def compact(snapshot: str) -> str:
         elif name and role not in QUIET:
             add(name, name)
     return "\n".join(out)
+
+
+def other_site(lines: list[str], n: int, page: str) -> str:
+    """The address of line n's link, from its `/url:` child, when it goes to another site than the page's; else
+    "". A site's own links stay out: there are many, and they're clicked."""
+    if not page:
+        return ""
+    depth = len(lines[n]) - len(lines[n].lstrip())
+    for below in lines[n + 1 :]:
+        if len(below) - len(below.lstrip()) <= depth:
+            return ""
+        if m := SNAPSHOT_LINK.match(below.strip().removeprefix("- ")):
+            url = urljoin(page, m.group(1))
+            here, there = urlsplit(page).hostname or "", urlsplit(url).hostname or ""
+            if urlsplit(url).scheme not in ("http", "https") or not there:
+                return ""
+            return url if site_of(there.lower()) != site_of(here.lower()) else ""
+    return ""
 
 
 POINTER = "[cursor=pointer]"
@@ -130,7 +154,8 @@ def view(text: str) -> tuple[str, list[str]]:
             return text[:PART_CHARS] + "\n[… cut to fit]", []
         return text, []
     head, tail = text[: m.start()], text[m.end() :]
-    body = compact(m.group(1))
+    page = PAGE_URL.search(head)
+    body = compact(m.group(1), page.group(1) if page else "")
     parts = split(body, PART_CHARS)
     first = head + "```text\n" + parts[0] + "\n```" + tail
     if len(parts) > 1:

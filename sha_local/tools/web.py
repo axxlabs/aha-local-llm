@@ -216,7 +216,7 @@ def register(reg: Registry) -> None:
             "web_search",
             "Search the web with Google. Returns Google's results page: its answer box first when it has one "
             "(directions and travel times, weather, opening hours, prices, flights, scores, conversions), then "
-            "the results with their links. Click a result or open it with fetch_url for the details.",
+            "the results, each with its address. Click a result, or fetch_url its address, for the details.",
             params(["query"], query=string("Specific search words, e.g. 'Flat Iron Kings Cross opening hours'")),
             web_search,
             shows=True,
