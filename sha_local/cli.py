@@ -391,6 +391,7 @@ def render_browser_config(config: Config) -> str:
 
 
 IDLE_POLL = 15  # seconds between looks at the agent while waiting to install
+IDLE_SECONDS = 30  # quiet before a deploy restarts the agent (2026-12-04, the owner: 3 minutes was too long)
 
 
 def idle_now(quiet_seconds: int) -> bool:
@@ -820,7 +821,7 @@ def cmd_update(a) -> None:
         update.run(
             check_only,
             healthy=services_healthy,
-            idle=lambda: not (HOME_DATA / "agent.sock").exists() or idle_now(180),
+            idle=lambda: not (HOME_DATA / "agent.sock").exists() or idle_now(IDLE_SECONDS),
             install_and_restart=install_release,
             stop=lambda: systemctl("stop"),
             data=HOME_DATA,
@@ -1072,9 +1073,9 @@ def main(argv: list[str] | None = None) -> None:
         "--when-idle",
         type=float,
         nargs="?",
-        const=3,
+        const=IDLE_SECONDS / 60,
         metavar="MINUTES",
-        help="wait until nobody has used sha for this long (default 3) and no card waits, then build, install "
+        help="wait until nobody has used sha for this long (default 0.5) and no card waits, then build, install "
         "and restart the agent; one waiter at a time",
     )
     inst.set_defaults(fn=cmd_install)
