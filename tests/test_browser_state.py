@@ -483,3 +483,15 @@ def test_the_mouse_bends_inside_the_element_so_a_hover_button_stays():
         code = human.move_code("f66e2346", random.Random(seed))
         first = re.search(r"page\.mouse\.move\(x \+ b\.width \* (-?[\d.]+), y \+ b\.height \* (-?[\d.]+)", code)
         assert first and all(abs(float(v)) <= 0.35 for v in first.groups()), code
+
+
+def test_a_long_message_is_typed_a_line_at_a_time_and_its_new_lines_never_send():
+    """Seen 2026-12-04: a WhatsApp message longer than MAX_HUMAN_TYPING went to the browser's own typing; its new
+    line pressed Enter and the signature went as a second message. Long text is inserted a line at a time now,
+    the message box's Shift+Enter between lines."""
+    from sha_local.tools import human
+
+    text = "x" * (human.MAX_HUMAN_TYPING + 50) + "\n(Written by sha, Fe's Private AI Assistant)"
+    code = human.insert_code("e2", text, submit=False, newline="Shift+Enter")
+    assert "press('Shift+Enter')" in code and "press('Enter')" not in code and "insertText" in code
+    assert "Written by sha" in code
