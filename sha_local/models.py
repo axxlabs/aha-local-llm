@@ -31,13 +31,9 @@ class Model:
 # In the order the app shows them; the ids are the presets of deploy/models.ini (SPEC §3.2): models for 12 and
 # 24 GB cards come later.
 MODELS: dict[str, Model] = {
-    "qwen3.6-35b": Model(
-        "Qwen3.6 35B", "A good model for a 16 GB graphics card, with a long context (128k) for very long tasks."
-    ),
-    "qwen3.6-35b-8gb": Model("Qwen3.6 35B (8 GB)", "The same model for an 8 GB graphics card: slower."),
-    "qwen3.8-27b": Model(
-        "Qwen3.8 27B (trial)", "The best model for a 16 GB graphics card, with a shorter context (64k)."
-    ),
+    "qwen3.6-35b": Model("Qwen3.6 35B", "Balanced. For 16 GB+ graphics cards."),
+    "qwen3.6-35b-8gb": Model("Qwen3.6 35B (8 GB)", "Fast. For 8 GB+ graphics cards."),
+    "qwen3.8-27b": Model("Qwen3.8 27B (trial)", "Thorough and slow. For 16 GB+ graphics cards."),
 }
 
 
