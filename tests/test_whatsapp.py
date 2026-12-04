@@ -169,13 +169,20 @@ async def test_sending_is_always_a_card_signed_for_the_chat_the_page_named(accou
     assert card.fields == [("Text", signed, "longtext"), ("To", "Sam", "info")]
     assert got.error and wa.typed == []
 
-    approved = FakeApprovals(Decision(True, values=["See you at 7\n" + signed.split("\n", 1)[1], "Sam"]))
+    approved = FakeApprovals(Decision(True, values=["See you at 7 " + messages.signature(fe.label, "chat"), "Sam"]))
     sent = await whatsapp.whatsapp_send(
         {"chat": "Sam", "text": "See you at 6"}, ctx_with(accounts, config, wa, approved)
     )
-    assert not sent.error and wa.typed == ["See you at 7\n" + signed.split("\n", 1)[1]]  # what the card held
+    assert not sent.error and wa.typed == ["See you at 7 " + messages.signature(fe.label, "chat")]  # what the card held
     assert sent.did.startswith("Sent a WhatsApp message to Sam: “See you at 7")
     assert "signature at its end was added by sha on purpose" in sent.text
+
+
+def test_a_chat_signature_follows_the_message_on_the_same_line():
+    """On WhatsApp Web a new line before the signature sent the text alone (2026-12-04)."""
+    signed = messages.signed("Hi", "Fe", medium="chat")
+    assert signed == "Hi (Written by sha, Fe's Private AI Assistant)" and "\n" not in signed
+    assert messages.signed(signed, "Fe", medium="chat") == signed  # never twice
 
 
 async def test_a_message_that_doesnt_show_as_sent_isnt_called_sent(accounts, config):

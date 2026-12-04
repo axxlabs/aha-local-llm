@@ -60,7 +60,9 @@ SIGNATURES = {
     "chat": "(Written by sha, {name}'s Private AI Assistant)",
     "event": "Created by sha (A Private AI Assistant)",  # read by guests too: no one's name
 }
-SEPARATORS = {"email": "\n\n", "chat": "\n", "event": "\n\n"}
+# Chat: a space, not a new line. On WhatsApp Web the new line ended the message, so the signature was left
+# behind or sent as a second message (2026-12-04); on one line there is nothing to send early.
+SEPARATORS = {"email": "\n\n", "chat": " ", "event": "\n\n"}
 # Not \b at the start: an older chat signature opens with "(_Written", and "_" is a word character.
 ALREADY_SIGNED = re.compile(r"(?<![a-z])(?:written|created) by sha\b", re.I)
 
