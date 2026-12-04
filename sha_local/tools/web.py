@@ -70,8 +70,14 @@ async def web_search(args: dict, ctx: ToolContext) -> ToolResult:
     url = google_url(query)
     result = await call_with_snapshot(ctx.browser, "browser_navigate", {"url": url}, ctx)
     # A search opens nothing: Google's results page is shown, but google.com doesn't count as opened, or every
-    # Google host (an attacker's Apps Script) would open without a card after any search
-    result.text = f"Google's results for “{query}” (its answer box, when it has one, comes first):\n{result.text}"
+    # Google host (an attacker's Apps Script) would open without a card after any search. Its result links are
+    # Google's own redirects (`/goto?url=<token>`), the address only a breadcrumb ("theguardian.com › technology ›
+    # dec › jens..."): seen 2026-12-04, the model rebuilt addresses from it for fetch_url, wrong ones, each a card.
+    # A click follows the redirect to the real page.
+    result.text = (
+        f"Google's results for “{query}” (its answer box, when it has one, comes first; open a result by clicking "
+        f"it):\n{result.text}"
+    )
     return result
 
 
@@ -216,7 +222,7 @@ def register(reg: Registry) -> None:
             "web_search",
             "Search the web with Google. Returns Google's results page: its answer box first when it has one "
             "(directions and travel times, weather, opening hours, prices, flights, scores, conversions), then "
-            "the results, each with its address. Click a result, or fetch_url its address, for the details.",
+            "the results. Open a result by clicking it: its links hold no address.",
             params(["query"], query=string("Specific search words, e.g. 'Flat Iron Kings Cross opening hours'")),
             web_search,
             shows=True,

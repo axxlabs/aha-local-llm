@@ -129,18 +129,22 @@ GOOGLE = """- Page URL: https://www.google.com/search?q=jensen+huang+senate
   - /url: /search?q=jensen+huang+senate&tbm=isch
 - link "Maps" [ref=e8] [cursor=pointer]:
   - /url: https://maps.google.com/maps?q=x
+- link [ref=e50] [cursor=pointer]:
+  - /url: /goto?url=CAESgAIBxCJF1ztlIyqZ
+  - heading "The six biggest moments from Jensen Huang's grilling in ..." [level=3] [ref=e51]
 ```"""
 
 
 def test_a_link_to_another_site_shows_its_address_so_it_is_never_rebuilt():
-    """Seen 2026-12-04 (topic 88): Google's results showed titles and breadcrumbs only, so the model rebuilt the
-    addresses for fetch_url: a 404 and a "Write data on" card. Another site's link now shows its address, the one
-    the harness keeps as shown; the page's own site's links (Images, Maps) stay clicks."""
+    """A link to another site shows its address, so fetch_url never gets one rebuilt from the link's words; the page's
+    own site's links (Images, Maps) stay clicks. Google's own results are its redirects (`/goto?url=<token>`): they
+    stay clicks too, and web_search says so (seen 2026-12-04: addresses rebuilt from the breadcrumb, wrong, each a
+    "Write data on" card)."""
     from sha_local.policy import addresses
     from sha_local.tools.page_view import view
 
     shown, _ = view(GOOGLE)
     url = "https://www.theguardian.com/technology/2026/dec/03/jensen-huang-senate-hearing"
     assert f"(e40) {url}" in shown
-    assert "maps.google.com" not in shown and "tbm=isch" not in shown
+    assert "maps.google.com" not in shown and "tbm=isch" not in shown and "goto" not in shown
     assert addresses.key(url) in addresses.seen_in(GOOGLE)

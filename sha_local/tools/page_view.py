@@ -43,9 +43,8 @@ YAML = re.compile(r"```yaml\n(.*?)(?:```|\Z)", re.S)
 def compact(snapshot: str, page: str = "") -> str:
     """A snapshot's YAML as the page's words: `[Add to trolley](e12)` for what can be clicked, `textbox "Email"
     (e1): typed` for a field, `## Heading`, and the text. Indentation dropped; a name that a line just before
-    already says is dropped too. Addresses dropped, but a link's to another site than `page`'s: a search result's,
-    to open with fetch_url as it is (seen 2026-12-04: without it, it rebuilt the address from Google's breadcrumb
-    and title, a 404 and a "Write data on" card)."""
+    already says is dropped too. Addresses dropped, but a link's to another site than `page`'s, so fetch_url gets
+    the address as the page has it, never one rebuilt from the link's words."""
     out: list[str] = []
     recent: list[str] = []
 
