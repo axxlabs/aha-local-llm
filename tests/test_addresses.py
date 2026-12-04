@@ -213,3 +213,21 @@ async def test_fetch_url_reads_a_search_result_by_its_reference_with_no_card(acc
     assert "google.com" not in ctx.task.opened_hosts and "www.google.com" not in ctx.task.opened_hosts
     missing = await web.fetch_url({"url": "e999"}, ctx)
     assert missing.error and "No link e999" in missing.text
+
+
+async def test_a_ref_without_its_frame_is_the_frames_one(accounts, config, monkeypatch):
+    """Seen 2026-12-04: Google's results are in a frame (refs `f2e…`); the model wrote `e475`, and every fetch_url
+    said there was no such link."""
+    from sha_local.tools.browser_page import annotate, normalise_targets
+
+    ctx = ctx_for(person(accounts), config, FakeApprovals())
+    annotate(ctx, ToolResult(RESULTS, kind="page"))
+    addresses.remember(ctx.task.seen_urls, RESULTS)
+
+    async def read(url, ctx):
+        return ToolResult("Page", kind="page")
+
+    monkeypatch.setattr(web, "read", read)
+    assert not (await web.fetch_url({"url": "e475"}, ctx)).error
+    assert normalise_targets({"target": "e475"}, ctx.task.ref_lines)["target"] == "f2e475"
+    assert normalise_targets({"target": "e999"}, ctx.task.ref_lines)["target"] == "e999"  # none: left as written
