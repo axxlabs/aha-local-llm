@@ -106,26 +106,16 @@ SECRET_FIELD = re.compile(r"pass ?word|passcode|\bpin\b|one[- ]time|verification
 YAML_BLOCK = re.compile(r"```yaml\n(.*?)(?:```|\Z)", re.S)  # tolerant of a snapshot cut to fit
 
 
-def in_frame(ref: str, known) -> str:
-    """A reference as the page has it: `e214` for the page's only `f2e214` (seen 2026-12-04: Google's results are
-    in a frame, every ref `f2e…`, and the model wrote `e214`, as every example it had seen was `e12`)."""
-    if ref in known or not re.fullmatch(r"e\d+", ref):
-        return ref
-    found = [r for r in known if re.fullmatch(r"f\d+" + ref, r)]
-    return found[0] if len(found) == 1 else ref
-
-
-def normalise_targets(args: dict, known=()) -> dict:
-    """The model often writes "[ref=e23]", or the element's whole line, where the browser wants "e23"; and a ref in a
-    frame without its frame (`known`: the page's refs)."""
+def normalise_targets(args: dict) -> dict:
+    """The model often writes "[ref=e23]", or the element's whole line, where the browser wants "e23"."""
 
     def fix(v):
         if not isinstance(v, str):
             return v
         if m := REF_TARGET.match(v.strip()):
-            return in_frame(m.group(1), known)
+            return m.group(1)
         refs = REF_AT_END.findall(v)
-        return in_frame(refs[-1], known) if refs else v
+        return refs[-1] if refs else v
 
     out = {k: fix(v) if k in ("target", "ref") else v for k, v in args.items()}
     if isinstance(out.get("fields"), list):
@@ -255,10 +245,9 @@ def link_address(ctx: ToolContext, ref: str) -> str | None:
     (Google's results hold only redirects to them, `/goto?url=<token>`, and a breadcrumb)."""
     from ..policy.addresses import SNAPSHOT_LINK
 
-    ref = in_frame(ref, ctx.task.ref_lines)
     lines = ctx.task.last_snapshot.splitlines()
     for n, line in enumerate(lines):
-        if f"[ref={ref}]" not in line or not line.lstrip().removeprefix("- ").lstrip("'").startswith("link"):
+        if f"[ref={ref}]" not in line or not line.lstrip().startswith("- link"):
             continue
         depth = len(line) - len(line.lstrip())
         for below in lines[n + 1 :]:

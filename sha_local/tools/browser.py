@@ -150,7 +150,7 @@ def make_handler(name: str):
         session = ctx.browser  # this account's own context, never another's (SPEC §3.4)
         if session is None:
             return ToolResult("The browser isn't available right now.", error=True)
-        args = normalise_targets(args, ctx.task.ref_lines)
+        args = normalise_targets(args)
         if refused := check_targets(name, args, ctx):  # before any card: a call that would fail never asks
             return refused
         if opens(name, args):  # the same rules as fetch_url (SPEC §5.2 rules 5–7)

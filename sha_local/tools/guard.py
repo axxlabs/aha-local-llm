@@ -166,7 +166,6 @@ async def send(
 async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verdict, ToolResult | None]:
     """Opening an address, in the browser or by fetch_url, through the gate (SPEC §5.2 rule 7): the gate's verdict
     (`written`: the caller opens it with `unless_valid`), and the result to return instead when it doesn't open."""
-    url = ctx.task.short_urls.get(url, url)  # copied from the view, shortened: the address the page had
     action = open_action(url)
     verdict = check(ctx, action, tool)
     if verdict.outcome == "block":

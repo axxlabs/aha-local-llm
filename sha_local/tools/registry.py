@@ -73,8 +73,6 @@ class TaskState:
     page_url: str = ""  # the current page's address, from the browser
     ref_lines: dict[str, str] = field(default_factory=dict)  # elements seen on the current page: ref → its line
     page_parts: list[str] = field(default_factory=list)  # the current page as the model reads it, part by part
-    # Addresses the page view shortened, as the model read them → as the page had them (tools/page_view.shorten)
-    short_urls: dict[str, str] = field(default_factory=dict)
     ran: set[str] = field(default_factory=set)  # tools that ran without error in this task (set by the registry)
     # Values the person typed on a sign-in card: never shown again. The registry hides them in every tool result,
     # and the agent in every transcript record of the task (SPEC §5.8): tools add them, nothing else reads them.
