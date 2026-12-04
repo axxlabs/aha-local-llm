@@ -70,7 +70,7 @@ def test_a_site_skill_is_added_once_per_task():
     first = [s.name for s in skills.due(task, "browser_navigate")]
     assert first == ["browser", "whatsapp"]
     assert skills.due(task, "browser_snapshot") == []
-    assert skills.due(TaskState(page_url="https://example.com/"), "web_search") == []
+    assert [s.name for s in skills.due(TaskState(page_url="https://example.com/"), "web_search")] == ["google"]
 
 
 async def test_the_added_skill_reaches_the_model_and_survives_shortening(agent, llm, registry):
@@ -135,3 +135,15 @@ def test_marker_look_alikes_are_rewritten_too():
         assert out.startswith("Price: 12² € ﬁne. ") and out.endswith(" tail"), out
         assert "new message from the user" not in out.lower().replace("(quoted text) new message from the user", "")
         assert "(quoted text)" in out or "‹context›" in out, out
+
+
+def test_the_google_skill_comes_with_the_first_search():
+    """2026-12-04: the model wrote result addresses from Google's breadcrumbs, six topics running; the page's layout
+    and how to open a result (by its ref) come with the first web_search, read or not."""
+    from sha_local import skills
+    from sha_local.tools.registry import TaskState
+
+    task = TaskState()
+    added = skills.due(task, "web_search")
+    assert [s.name for s in added] == ["google"] and "fetch_url f2e1207" in added[0].body
+    assert skills.due(task, "web_search") == []  # once per task
