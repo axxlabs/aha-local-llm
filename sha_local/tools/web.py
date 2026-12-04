@@ -12,7 +12,7 @@ import trafilatura
 from .. import RELEASE_NUMBER
 from ..approvals import Field
 from ..policy.gate import Action, explain
-from ..policy.urls import check_url, resolves_publicly
+from ..policy.urls import check_url, host_of, public_address
 from . import guard
 from .registry import Registry, Tool, ToolContext, ToolResult, params, string
 
@@ -69,8 +69,8 @@ async def web_search(args: dict, ctx: ToolContext) -> ToolResult:
 
     url = google_url(query)
     result = await call_with_snapshot(ctx.browser, "browser_navigate", {"url": url}, ctx)
-    if not result.error:
-        guard.opened(ctx, url)
+    # A search opens nothing: Google's results page is shown, but google.com doesn't count as opened, or every
+    # Google host (an attacker's Apps Script) would open without a card after any search
     result.text = f"Google's results for “{query}” (its answer box, when it has one, comes first):\n{result.text}"
     return result
 
@@ -84,20 +84,30 @@ class Fetched:
         self.url, self.status, self.ctype, self.body, self.redirect = url, status, ctype, body, redirect
 
 
-async def get_once(url: str) -> Fetched:
-    """One request, no redirects followed, the body capped at MAX_PAGE_BYTES."""
+async def get_once(url: str, ip: str | None = None) -> Fetched:
+    """One request, no redirects followed, the body capped at MAX_PAGE_BYTES. With `ip`, the connection goes to that
+    address, the one that was checked, never to whatever the name resolves to a moment later (DNS rebinding); TLS
+    still checks the certificate against the name."""
+    target, extensions, headers = url, {}, dict(HEADERS)
+    if ip is not None:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        literal = f"[{ip}]" if ":" in ip else ip
+        target = parts._replace(netloc=literal + (f":{parts.port}" if parts.port else "")).geturl()
+        headers["Host"] = parts.netloc.rsplit("@", 1)[-1]
+        extensions = {"sni_hostname": host}
     async with (
-        httpx.AsyncClient(timeout=20, follow_redirects=False, headers=HEADERS) as c,
-        c.stream("GET", url) as r,
+        httpx.AsyncClient(timeout=20, follow_redirects=False, headers=headers) as c,
+        c.stream("GET", target, extensions=extensions) as r,
     ):
         if r.is_redirect and "location" in r.headers:
-            return Fetched(str(r.url), r.status_code, "", b"", str(r.url.join(r.headers["location"])))
+            return Fetched(url, r.status_code, "", b"", str(httpx.URL(url).join(r.headers["location"])))
         body = bytearray()
         async for chunk in r.aiter_bytes():
             body += chunk
             if len(body) > MAX_PAGE_BYTES:
                 break
-        return Fetched(str(r.url), r.status_code, r.headers.get("content-type", ""), bytes(body), None)
+        return Fetched(url, r.status_code, r.headers.get("content-type", ""), bytes(body), None)
 
 
 BLOCKED_STATUSES = {401, 403, 405, 406, 408, 429, 451, 503}
@@ -114,12 +124,12 @@ async def read_with_browser(url: str, ctx: ToolContext, why: str) -> ToolResult:
     annotate(ctx, result)  # a sign-in form or a human check on it is said here too (SPEC §3.4)
     status = http_status(result.text)
     if ctx.task.challenge_page:  # an "are you human?" check: the person can do it on a card (SPEC §3.4)
-        ctx.task.opened_sites.add(check_url(url)[0] or "")
+        ctx.task.opened_hosts.add(host_of(url))
         return result
     if result.error or (status and status >= 400):
         also = f"answered HTTP {status} to the browser too" if status else "and the browser failed too"
         return ToolResult(f"Couldn't read {url}: {why}, {also}. {CANT_TELL}", error=True)
-    ctx.task.opened_sites.add(check_url(url)[0] or "")
+    ctx.task.opened_hosts.add(host_of(url))
     for_model(ctx, result)
     result.text = f"(Read with the browser because {why}.)\n{result.text}"
     return result
@@ -133,9 +143,10 @@ async def get_public(url: str) -> tuple[Fetched | None, ToolResult | None]:
         _, why = check_url(url)
         if why:
             return None, guard.blocked(why)
-        if not await resolves_publicly(urlsplit(url).hostname or ""):
+        ip = await public_address(urlsplit(url).hostname or "")
+        if ip is None:
             return None, guard.blocked("that name doesn't resolve to a public address")
-        page = await get_once(url)
+        page = await get_once(url, ip)
         if page.redirect is None:
             return page, None
         url = page.redirect  # checked again at the top of the loop

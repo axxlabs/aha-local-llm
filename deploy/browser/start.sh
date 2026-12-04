@@ -1,13 +1,22 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
-# The browser container's start (SPEC §3.4 "Browser profiles"): mount the encrypted profiles here, in this
-# container only, then start the supervisor (one browser per person) in a virtual display.
+# The browser container's start (SPEC §3.4 "Browser profiles"). Root here only long enough to step down: the
+# encrypted profiles are mounted by gocryptfs running as the person (the container's user is theirs, keep-id) with
+# one capability, the mount; then the supervisor and every browser run as the person with no capabilities at all
+# and Chromium's own sandbox on. Every file on disk stays the person's (backups, Clear browser).
 set -eu
 PASS=/run/sha/profiles-key
-if [ ! -f /profiles.enc/gocryptfs.conf ]; then
-  gocryptfs -init -q -passfile "$PASS" /profiles.enc  # the first start: an empty, encrypted folder
+U="$(stat -c %u /profiles.enc)"
+G="$(stat -c %g /profiles.enc)"
+as_person() { setpriv --reuid="$U" --regid="$G" --clear-groups "$@"; }
+mkdir -p /profiles /tmp/home
+chown "$U:$G" /profiles /tmp/home
+if [ ! -f /profiles.enc/gocryptfs.conf ]; then  # the first start: an empty, encrypted folder
+  as_person --inh-caps=+sys_admin --ambient-caps=+sys_admin gocryptfs -init -q -passfile "$PASS" /profiles.enc
 fi
-mkdir -p /profiles
-gocryptfs -q -noprealloc -passfile "$PASS" /profiles.enc /profiles
-exec xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/sha-browser/supervisor.mjs
+as_person --inh-caps=+sys_admin --ambient-caps=+sys_admin \
+  gocryptfs -q -noprealloc -nosyslog -passfile "$PASS" /profiles.enc /profiles </dev/null >/dev/null 2>&1
+export HOME=/tmp/home
+exec setpriv --reuid="$U" --regid="$G" --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs \
+  xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/sha-browser/supervisor.mjs

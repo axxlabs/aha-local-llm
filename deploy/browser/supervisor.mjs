@@ -33,7 +33,7 @@ function args(id, port) {
   const own = id === "probe" ? ["--isolated"] : ["--user-data-dir", `${PROFILES}/${id}`];
   return [
     "/app/cli.js",
-    "--browser", "chromium", "--no-sandbox",
+    "--browser", "chromium",
     "--config", "/etc/sha-browser/config.json",
     "--host", "0.0.0.0", "--port", String(port), "--allowed-hosts", `sha-browser:${port}`,
     "--caps", "vision", "--image-responses", "allow",

@@ -122,6 +122,8 @@ async def open_chat(session, site: str, ref: str = "") -> tuple[str, str]:
 
 def labels_of(name: str, args: dict, ctx: ToolContext) -> list[str]:
     """The page's own labels of the elements a typing call targets, from the latest snapshot."""
+    if name == "browser_click":  # what it clicks: a button that commits something asks (policy/browser.py)
+        return [element_label(ctx.task.last_snapshot, str(args.get("target", "")))]
     spec = TYPING.get(name)
     return [element_label(ctx.task.last_snapshot, ref) for ref in spec.targets(args)] if spec else []
 
@@ -130,7 +132,7 @@ def labelled(name: str, args: dict, ctx: ToolContext) -> dict:
     """Replace the model's element descriptions with the page's own labels, for the approval."""
     snap = ctx.task.last_snapshot
     out = dict(args)
-    if name in ("browser_type", "browser_select_option") and (
+    if name in ("browser_type", "browser_select_option", "browser_click") and (
         label := element_label(snap, str(args.get("target", "")))
     ):
         out["element"] = label
@@ -158,14 +160,16 @@ def make_handler(name: str):
             action = open_action(url)
             return await ran(session, name, {**args, "url": url}, action, ctx, verdict)
         site = host = ""
-        if classify(name, args).kind in ("type", "other"):
+        if classify(name, args, "", labels_of(name, args, ctx)).kind in ("type", "other", "send"):
             try:
                 site, host = await current_place(session)  # the browser's own address, never the model's
             except Exception:
                 log.warning("couldn't read the current site")
         labels = labels_of(name, args, ctx)
         action = replace(classify(name, args, site, labels), host=host)
-        if action.kind == "send":  # who it goes to, from the page (chats.py)
+        if action.kind == "send" and action.what == "post":  # everyone: a destination of its own
+            action = replace(action, chat=chats.PUBLIC)
+        elif action.kind == "send":  # who it goes to, from the page (chats.py)
             box = next(iter(TYPING[name].targets(args)), "") if name in TYPING else ""
             header, profile = await open_chat(session, action.site, box)
             chat = chats.resolve(action.site, header, labels)
@@ -186,7 +190,9 @@ def make_handler(name: str):
                     result.did = clicked
                 return result
             if action.kind == "send":  # signed in code with or without its card (SPEC §3.4)
-                form = form_for(name, labelled(name, args, ctx), action.site, ctx.account.label, action.chat)
+                form = form_for(
+                    name, labelled(name, args, ctx), action.site, ctx.account.label, action.chat, action.what == "post"
+                )
                 args = form.apply(name, args, [f.value for f in form.fields])
             return await ran(session, name, args, action, ctx)
         try:  # the card shows the page the action happens on
@@ -196,7 +202,7 @@ def make_handler(name: str):
             log.warning("couldn't take a screenshot for the approval")
             shot = None
         signer = ctx.account.label if action.kind == "send" else ""
-        form = form_for(name, labelled(name, args, ctx), action.site, signer, action.chat)
+        form = form_for(name, labelled(name, args, ctx), action.site, signer, action.chat, action.what == "post")
         why = explain(verdict.why, action.site)
         allow = guard.allow_key(action)
         anyone = f"anyone on {action.site}" if allow.endswith(":" + chats.ANYONE) else ""  # named on the tick

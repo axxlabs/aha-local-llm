@@ -5,6 +5,7 @@ banners, sign-in forms and "are you human?" checks, and the notes the model gets
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from urllib.parse import urlsplit
@@ -133,6 +134,30 @@ def element_label(snapshot: str, ref: str) -> str:
     return ""
 
 
+LANDED_PRIVATELY = (
+    "Blocked by sha's safety policy: the page went to a local or private network address ({host}), so it was closed."
+)
+
+
+async def landed_privately(session, result: ToolResult) -> ToolResult | None:
+    """Where the browser actually is, after any click, redirect or script: a page on a local or private address (a
+    router, this computer), however it got there, is left at once and never read (SPEC §5.2). Its address is
+    checked as written and as its name resolves now."""
+    from ..policy.urls import check_url, resolves_privately
+
+    m = PAGE_URL.search(result.full or result.text)
+    url = m.group(1) if m else ""
+    if not url.lower().startswith(("http://", "https://")):
+        return None
+    host = urlsplit(url).hostname or ""
+    _, why = check_url(url)
+    if why is None and not await resolves_privately(host):
+        return None
+    with contextlib.suppress(Exception):
+        await session.call("browser_navigate", {"url": "about:blank"})
+    return ToolResult(LANDED_PRIVATELY.format(host=host or url), error=True)
+
+
 async def call_with_snapshot(session, name: str, args: dict, ctx: ToolContext) -> ToolResult:
     """Run a browser tool; when the result only links to its snapshot file, fetch the snapshot inline."""
     result = to_result(await session.call(name, args))
@@ -145,6 +170,8 @@ async def call_with_snapshot(session, name: str, args: dict, ctx: ToolContext) -
             guard.opened(ctx, last)
             reopened.text = f"The browser had restarted, so sha opened the page that was open last.\n\n{reopened.text}"
             return reopened
+    if refused := await landed_privately(session, result):
+        return refused
     if SNAPSHOT_LINK.search(result.text):
         snap = to_result(await session.call("browser_snapshot", {}))
         if not snap.error:

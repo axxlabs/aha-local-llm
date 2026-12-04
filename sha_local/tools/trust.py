@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Axxlabs Limited
 """Security (SPEC §5.7): where sha's cards go (a site, a person, Google search, Drive…), how often each asked, and
-the trust the person chose for it from a list: a site "always ask", "read" (open it) or "write" (open it and type
-on it); a person "always ask" or "message" (chats and emails to them); anything else "always ask" or "allow".
+the trust the person chose for it from a list: a site "always ask", "read" (open it), "write" (also type on it,
+privately: forms, searches) or "post" (also post publicly there); a person "always ask" or "message"
+(chats and emails to them); anything else "always ask" or "allow".
 
 An action may go to several places (an email to two people, an invite to guests): it skips its card only when
 every one is trusted enough. Trust is set only by the person, from the app's Security pane (e2e/channel.py): no
@@ -25,7 +26,7 @@ MAX_DEST = 400
 ASK = "ask"
 
 # The trust a destination can have, lowest first: each covers the ones before it.
-LEVELS = {"site": (ASK, "read", "write"), "chat": (ASK, "message"), "email": (ASK, "message")}
+LEVELS = {"site": (ASK, "read", "write", "post"), "chat": (ASK, "message"), "email": (ASK, "message")}
 OTHER = (ASK, "allow")
 
 # Actions that aren't to a site or a person, as the person reads them
@@ -51,6 +52,8 @@ def levels_of(dest: str) -> tuple[str, ...]:
 def dests(action: Action) -> list[tuple[str, str]]:
     """Where an action goes, each with the trust it needs: [("site:waitrose.com", "write")]. [] when it can't be
     trusted at all (typing on a chat site, a message whose chat the page didn't name)."""
+    if action.kind == "send" and action.what == "post" and action.site:  # a public post: the site's highest level
+        return [(f"site:{action.host or action.site}", "post")]
     if action.kind == "send" and action.site:  # a message typed on a site
         who = f"{action.chat}#{action.chat_id}" if action.chat_id else action.chat
         if not who and chats.anyone(action.site):

@@ -70,3 +70,16 @@ def test_each_subdomain_is_its_own_site():
     assert trust.dests(open_action("https://www.waitrose.com/x")) == [("site:waitrose.com", "read")]
     assert trust.dests(Action("type", "google.com", host="docs.google.com")) == [("site:docs.google.com", "write")]
     assert trust.dests(Action("type", "google.com")) == [("site:google.com", "write")]  # no host read: the site
+
+
+async def test_a_public_post_needs_the_sites_post_level():
+    """2026-12-03: a site's levels are read, write (privately) and post (publicly), each covering the ones
+    before; a public post skips its card only where the person chose "post"."""
+    from sha_local.policy.gate import Action
+    from sha_local.tools import trust
+
+    post = Action("send", "x.com", what="post", chat="Public posts", host="x.com")
+    assert trust.dests(post) == [("site:x.com", "post")]
+    assert trust.levels_of("site:x.com") == ("ask", "read", "write", "post")
+    form = Action("type", "x.com", host="x.com")
+    assert trust.dests(form) == [("site:x.com", "write")]

@@ -3,6 +3,7 @@
     "browserName": "chromium",
     "launchOptions": {
       "headless": false,
+      "chromiumSandbox": true,
       "args": [
         "--disable-blink-features=AutomationControlled",
         "--lang=@LANGUAGE@",

@@ -44,7 +44,7 @@ class Facts:
     """What the harness itself knows about the task, never the model's words."""
 
     shown: set[tuple] = field(default_factory=set)  # addresses shown to the task (addresses.key)
-    opened: set[str] = field(default_factory=set)  # sites opened in the task
+    opened: set[str] = field(default_factory=set)  # hosts opened in the task, "www." left off
 
 
 @dataclass(frozen=True)
@@ -73,6 +73,8 @@ def decide(a: Action, f: Facts) -> Verdict:
         return opening(a, f)
     if a.kind == "read":
         return Verdict("run")
+    if a.kind == "other" and a.what == "commit":
+        return Verdict("card", "commit")
     if a.kind == "type":
         return Verdict("card", "type")
     return Verdict("card", "other")  # not classified yet
@@ -80,18 +82,18 @@ def decide(a: Action, f: Facts) -> Verdict:
 
 def opening(a: Action, f: Facts) -> Verdict:
     """Opening an address (SPEC §5.2 rule 7), one rule: a search engine's results page is a search, done with
-    web_search; an address the task was shown opens; one the model put together with data in it (a query or a
-    fragment) asks first, since opening it sends that data; any other address opens on a site already opened in
-    the task, and otherwise asks once. One the model put together opens only if it's valid
+    web_search; an address the task was shown opens; one the model put together past a home page asks first
+    ("Write data on <site>?"), since its path and query go to the site; a home page opens on a host already opened
+    in the task, and otherwise asks once. One the model put together opens only if it's valid
     (`written`: tools/guard.py `unless_valid`)."""
     if addresses.is_search(a.url):
         return Verdict("refuse", "search")
     if addresses.key(a.url) in f.shown:
         return Verdict("run")
     written = addresses.made_up(a.url, f.shown)
-    if written and addresses.carries_data(a.url):
+    if written:  # past a home page, its path and query carry what sha put there, opened site or not
         return Verdict("card", "made_up", written=True)
-    if a.site in f.opened:
+    if a.host and a.host in f.opened:
         return Verdict("run", written=written)
     return Verdict("card", "open", written=written)
 
@@ -109,8 +111,10 @@ WHY = {
     "search": "A web search sends its words to the search engine, so each search is shown to you first." + TRUST_HINT,
     "open": "sha wants to open a site it hasn't opened in this task, so it's shown to you first. Links on pages it "
     "read, and sites already opened in this task, don't ask." + TRUST_HINT,
-    "made_up": "sha wrote this address itself (it isn't a link it read or one you sent), and the part after ? or # "
-    "goes to {site} when it opens. So it's shown to you first.",
+    "made_up": "sha wrote this address itself (it isn't a link it read or one you sent), and everything after the "
+    "site's name goes to {site} when it opens: that's the data shown here. So it's shown to you first.",
+    "commit": "This button pays, books, sends, deletes or grants something in your name on {site}, so it's shown "
+    "to you first." + TRUST_HINT,
     "other": "sha doesn't know yet whether this action sends anything out, so it asks first.",
 }
 

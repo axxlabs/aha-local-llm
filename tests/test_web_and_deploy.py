@@ -26,12 +26,12 @@ async def test_fetch_blocks_private_addresses(ctx):
 
 async def test_fetch_blocks_a_redirect_to_the_lan(ctx, monkeypatch):
     async def public(host):
-        return True
+        return "93.184.215.14"
 
-    async def once(url):
+    async def once(url, ip=None):
         return web.Fetched(url, 302, "", b"", "http://10.0.0.1/admin")
 
-    monkeypatch.setattr(web, "resolves_publicly", public)
+    monkeypatch.setattr(web, "public_address", public)
     monkeypatch.setattr(web, "get_once", once)
     r = await web.fetch_url({"url": "https://example.com/go"}, ctx)
     assert r.error and "private" in r.text
@@ -39,9 +39,9 @@ async def test_fetch_blocks_a_redirect_to_the_lan(ctx, monkeypatch):
 
 async def test_fetch_blocks_names_that_resolve_to_the_lan(ctx, monkeypatch):
     async def private(host):
-        return False
+        return None
 
-    monkeypatch.setattr(web, "resolves_publicly", private)
+    monkeypatch.setattr(web, "public_address", private)
     r = await web.fetch_url({"url": "https://rebind.example.com/"}, ctx)
     assert r.error and "public address" in r.text
 
@@ -54,12 +54,12 @@ async def test_fetch_extracts_the_main_text(ctx, monkeypatch):
     )
 
     async def public(host):
-        return True
+        return "93.184.215.14"
 
-    async def once(url):
+    async def once(url, ip=None):
         return web.Fetched(url, 200, "text/html", html, None)
 
-    monkeypatch.setattr(web, "resolves_publicly", public)
+    monkeypatch.setattr(web, "public_address", public)
     monkeypatch.setattr(web, "get_once", once)
     r = await web.fetch_url({"url": "https://flatironsteak.co.uk/kings-cross"}, ctx)
     assert not r.error and "12:00 to 22:00" in r.text and "https://flatironsteak.co.uk/kings-cross" in r.text
@@ -92,12 +92,12 @@ async def test_fetch_says_what_it_is():
 @pytest.mark.parametrize("status", [408, 403, 429])
 async def test_refused_or_timed_out_pages_are_read_with_the_browser(ctx, monkeypatch, status):
     async def public(host):
-        return True
+        return "93.184.215.14"
 
-    async def once(url):
+    async def once(url, ip=None):
         return web.Fetched(url, status, "text/html", b"", None)
 
-    monkeypatch.setattr(web, "resolves_publicly", public)
+    monkeypatch.setattr(web, "public_address", public)
     monkeypatch.setattr(web, "get_once", once)
     bctx = browser_ctx(ctx, None)
     r = await web.fetch_url({"url": "https://frame.work/gb/en/laptop13pro"}, bctx)
@@ -107,12 +107,12 @@ async def test_refused_or_timed_out_pages_are_read_with_the_browser(ctx, monkeyp
 
 async def test_a_browser_http_error_is_reported_plainly(ctx, monkeypatch):
     async def public(host):
-        return True
+        return "93.184.215.14"
 
-    async def once(url):
+    async def once(url, ip=None):
         return web.Fetched(url, 408, "text/html", b"", None)
 
-    monkeypatch.setattr(web, "resolves_publicly", public)
+    monkeypatch.setattr(web, "public_address", public)
     monkeypatch.setattr(web, "get_once", once)
     r = await web.fetch_url({"url": "https://frame.work/x"}, browser_ctx(ctx, 408))
     assert r.error and "HTTP 408 to the browser too" in r.text and "don't guess" in r.text
@@ -143,7 +143,7 @@ def test_the_browser_looks_like_a_persons(tmp_path, monkeypatch):
     entry = json.loads(re.search(r"^Entrypoint=(.+)$", unit, re.M).group(1))
     assert entry == ["/usr/bin/tini", "-s", "--", "/etc/sha-browser/start.sh"]
     start = (root / "deploy/browser/start.sh").read_text()
-    assert 'exec xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/sha-browser/supervisor.mjs' in start
+    assert 'xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" node /etc/sha-browser/supervisor.mjs' in start
     assert "--headless" not in start  # headed, in a virtual display; one browser per person (SPEC §3.4)
     supervisor = (root / "deploy/browser/supervisor.mjs").read_text()
     for flag in ("--headless", "--user-agent", "--viewport-size", "--shared-browser-context"):
@@ -351,18 +351,18 @@ async def test_show_image_sends_a_web_image_to_the_chat_and_nothing_else(ctx, mo
     Pil.new("RGB", (2000, 1000), (200, 120, 40)).save(png, "PNG")
 
     async def public(host):
-        return True
+        return "93.184.215.14"
 
     bodies = {
         "https://images.example.com/hotel.png": ("image/png", png.getvalue()),
         "https://example.com/page": ("text/html", b"<html><body>a page</body></html>"),
     }
 
-    async def once(url):
+    async def once(url, ip=None):
         ctype, body = bodies[url]
         return web.Fetched(url, 200, ctype, body, None)
 
-    monkeypatch.setattr(web, "resolves_publicly", public)
+    monkeypatch.setattr(web, "public_address", public)
     monkeypatch.setattr(web, "get_once", once)
     r = await web.show_image({"url": "https://images.example.com/hotel.png", "caption": "The fictional hotel"}, ctx)
     assert not r.error and len(sent) == 1
@@ -408,3 +408,67 @@ def test_a_failure_is_logged_without_its_message(caplog):
         logs.failed(log, "tool %s failed", "web_search")
     text = caplog.text
     assert "web_search" in text and "RuntimeError" in text and "private" not in text and "google" not in text
+
+
+def test_short_and_odd_address_forms_are_read_as_a_browser_reads_them():
+    """127.1, 0x7f.1, 192.168.1 and friends are addresses to a browser, so they're checked as addresses."""
+    from sha_local.policy.urls import check_url
+
+    for url in ("http://127.1/", "http://0x7f.1/", "http://192.168.1/", "http://0300.0250.1.1/", "http://2130706433/"):
+        site, why = check_url(url)
+        assert site is None and "private" in why, url
+    assert check_url("http://999.1/")[0] is None
+    assert check_url("https://8.8.8.8/")[0] == "8.8.8.8" and check_url("https://example.com/")[0] == "example.com"
+
+
+async def test_a_fetch_connects_to_the_address_that_was_checked():
+    """The name is resolved once, checked, and the connection goes to that address (with the name in Host),
+    so a name can't answer a public address to the check and a private one to the connection."""
+    import asyncio
+
+    from sha_local.tools import web
+
+    seen = {}
+
+    async def serve(reader, writer):
+        seen["head"] = (await reader.readuntil(b"\r\n\r\n")).decode()
+        writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok")
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server:
+        page = await web.get_once(f"http://rebind.example:{port}/x", "127.0.0.1")
+    assert page.status == 200 and page.body == b"ok" and page.url == f"http://rebind.example:{port}/x"
+    assert f"host: rebind.example:{port}" in seen["head"].lower()
+
+
+async def test_a_page_that_lands_on_a_private_address_is_left_unread(monkeypatch):
+    """However the browser got there (a redirect, a click, a public name pointing home), a page on a local or
+    private address is left at once and its text never reaches the model."""
+    import mcp.types as mt
+
+    from sha_local.policy import urls
+    from sha_local.tools import browser_page
+
+    class Session:
+        def __init__(self):
+            self.calls = []
+
+        async def call(self, name, args):
+            self.calls.append((name, args))
+            return mt.CallToolResult(content=[mt.TextContent(type="text", text="ok")])
+
+    async def private(host):
+        return host == "router.example"
+
+    monkeypatch.setattr(urls, "resolves_privately", private)
+    for url in ("http://192.168.1.1/admin", "http://127.1/", "https://router.example/"):
+        s = Session()
+        page = browser_page.ToolResult(f"### Page\n- Page URL: {url}\n### Snapshot\n- text: admin password")
+        refused = await browser_page.landed_privately(s, page)
+        assert refused and refused.error and "admin" not in refused.text, url
+        assert ("browser_navigate", {"url": "about:blank"}) in s.calls
+    fine = browser_page.ToolResult("### Page\n- Page URL: https://news.example/\n### Snapshot\n- text: hi")
+    assert await browser_page.landed_privately(Session(), fine) is None

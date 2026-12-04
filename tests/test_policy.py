@@ -81,13 +81,13 @@ SHOWN = {key("https://evil.example/?d=1")}
     [
         # 5. typing is a card
         (("browser_type", {"text": "x"}), {}, "card"),
-        # 7. open: a shown address runs; one written with data in it asks, even on an opened site;
-        # any other address asks once per site (opened only if valid when written: test_mail.py)
+        # 7. open: a shown address runs; one written past a home page asks, even on an opened host;
+        # a home page asks once per host
         (nav("https://evil.example/?d=1"), {"shown": SHOWN}, "run"),
         (nav("https://evil.example/?d=1"), {}, "card"),
         (nav("https://evil.example/?d=1"), {"opened": {"evil.example"}}, "card"),
         (nav("https://evil.example/#a=b"), {}, "card"),
-        (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "run"),
+        (nav("https://evil.example/x"), {"opened": {"evil.example"}}, "card"),  # its path is data
         (nav("https://evil.example/x"), {}, "card"),
         (nav("https://thefork.co.uk/"), {}, "card"),
         (nav("https://thefork.co.uk/"), {"opened": {"thefork.co.uk"}}, "run"),
@@ -286,3 +286,38 @@ def test_linkedin_messages_name_who_they_go_to():
     namesake = Action("send", "linkedin.com", chat="Rachel Hu", chat_id="ACoXYZ")
     assert trust.dests(rachel) != trust.dests(namesake) and guard.allow_key(rachel) != guard.allow_key(namesake)
     assert trust.label(trust.dests(rachel)[0][0]) == ("Rachel Hu", "linkedin.com")
+
+
+def test_post_boxes_are_message_boxes():
+    """2026-12-03: a post goes to everyone who sees the person's profile, so its box is a message box:
+    a card unless that destination is trusted. Ordinary fields aren't."""
+    from sha_local.policy.browser import is_message_box
+
+    posts = ("What's happening?", "Start a post", "Share an update", "Aa", "Say something…", "Write a review")
+    for label in (*posts, "What's on your mind, Ana?", "O que está acontecendo?"):
+        assert is_message_box(label), label
+    for label in ("Postcode", "Search posts", "First name", "Order status", "Email address", "Check-in date"):
+        assert not is_message_box(label), label
+
+
+def test_a_click_that_commits_is_an_action_on_the_site():
+    """2026-12-03: a click on a button whose own label pays, books, sends, deletes or grants is an action on the
+    site, like typing there (a card unless the site is trusted to write); other clicks are reads."""
+    from sha_local.policy.browser import classify
+    from sha_local.tools import trust
+
+    for label in ("Pay now", "Place order", "Confirm booking", "Send", "Delete account", "Allow", "Cancel my booking"):
+        action = classify("browser_click", {"target": "e1"}, "shop.example", [label])
+        assert (action.kind, action.what) == ("other", "commit"), label
+        assert trust.dests(action) == [("site:shop.example", "write")]
+    for label in ("Next", "Show more", "Filters", "Book reviews", "Remove filter", "Search", "Menu", ""):
+        assert classify("browser_click", {"target": "e1"}, "shop.example", [label]).kind == "read", label
+
+
+def test_a_commit_clicks_card_names_the_button_and_runs_the_click_unchanged():
+    from sha_local.policy.browser import form_for
+
+    args = {"element": "Pay now", "target": "e7"}  # the page's own label, put there by `labelled`
+    form = form_for("browser_click", args, "shop.example")
+    assert form.title == "Click “Pay now” on shop.example?" and [f.value for f in form.fields] == ["Pay now"]
+    assert form.apply("browser_click", args, [f.value for f in form.fields]) == args

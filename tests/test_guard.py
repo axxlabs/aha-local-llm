@@ -159,3 +159,19 @@ async def test_only_outside_content_shows_addresses():
     assert c.task.seen_urls == set()
     await reg.call("page", {"name": "https://news.example/story"}, c)
     assert c.task.seen_urls == {("news.example", "/story", (), ())}
+
+
+async def test_an_opened_host_vouches_only_for_itself():
+    """'Opened' is per host. One page on a shared host doesn't open its neighbours', and a web search
+    doesn't open Google's other hosts (an attacker's Apps Script takes data in its path)."""
+    from sha_local.policy.browser import open_action
+    from sha_local.policy.gate import Facts, decide
+
+    f = Facts(opened={"a.github.io", "bbc.co.uk"})
+    assert decide(open_action("https://www.bbc.co.uk/news"), f).outcome == "run"  # www. is the same host
+    for url in (
+        "https://b.github.io/d4t4",
+        "https://script.google.com/macros/s/x/exec/d4t4",
+        "https://sport.bbc.co.uk/",
+    ):
+        assert decide(open_action(url), f).outcome == "card", url

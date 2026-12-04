@@ -73,16 +73,58 @@ SAFE_KEYS = {
 # 2026-11-26: LinkedIn wasn't on the list, and its messages went unsigned, as ordinary typing).
 MESSAGE_BOX = re.compile(
     r"\bmessag|\bmsg\b|\breply\b|\brespon[sd]|\bcomment|\bcompose|\bwrite\b|\bchat\b|\binmail\b|"
-    r"mensag|mensaje|escrev|escrib|respost|respond|comentár|comentar|nachricht|antwort|réponse|répond|commentaire",
+    r"mensag|mensaje|escrev|escrib|respost|respond|comentár|comentar|nachricht|antwort|réponse|répond|commentaire|"
+    r"^\s*aa\s*$",  # Messenger's message box is labelled "Aa"
     re.I,
 )
+# A post box: what's typed goes to everyone who sees the person's profile, a destination of its own, "public posts
+# on <site>" (2026-12-03: "posting publicly needs a different card"): "What's happening?", "Start a post"
+POST_BOX = re.compile(
+    r"what['’]?s\s+(happening|on\s+your\s+mind|new)|\bstart\s+a\s+post|\bcreate\s+a\s+post|\bwrite\s+a\s+post|"
+    r"\bshare\s+(an?\s+|your\s+)?(update|thought|post|something|story)|\bsay\s+something|\btweet|\bcaption|"
+    r"\bpost\s+(something|an?\s+update|your)|\bwrite\s+a\s+review|\bleave\s+a\s+review|"
+    r"o\s+que\s+(está|esta)\s+acontecendo|no\s+que\s+você\s+está\s+pensando|publica[çc]|publicar|"
+    r"was\s+gibt['’]?s\s+neues|beitrag\s+(erstellen|teilen)|quoi\s+de\s+neuf|qué\s+está\s+pasando",
+    re.I,
+)
+# A button that commits something in the person's name when clicked (2026-12-03): paying, ordering, booking,
+# confirming, sending, posting, deleting, cancelling, granting access. Told by the page's own label, at its start.
+# A click on it is an action on the site, like typing there: a card unless the site is trusted to write.
+COMMIT_BUTTON = re.compile(
+    r"^\W*(pay\b|place\s+(my\s+|your\s+)?order|buy\b|purchase|complete\s+(purchase|order|booking|payment)|confirm\b|"
+    r"book(?=\W*$|\s+(now|it|this|that|these|a|an|the|my|your|our|table|room|seats?|appointment|tickets?|comment|reply|update|message)\b)|reserve(?=\W*$|\s+(now|it|this|that|these|a|an|the|my|your|our|table|room|seats?|appointment|tickets?|comment|reply|update|message)\b)|submit\b|send\b|post(?=\W*$|\s+(now|it|this|that|these|a|an|the|my|your|our|table|room|seats?|appointment|tickets?|comment|reply|update|message)\b)|publish|"
+    r"delete\b|cancel\s+(my\s+)?(booking|order|reservation|"
+    r"subscription|account|plan)|close\s+(my\s+)?account|unsubscribe|allow\b|authori[sz]e|grant\b|approve\b|"
+    r"accept\s+(the\s+)?(invitation|invite|offer|terms)|transfer\b|donate|subscribe\b|"
+    r"pagar|comprar|confirmar|enviar|publicar|excluir|apagar|reservar|bezahlen|kaufen|bestellen|senden|löschen|"
+    r"payer|acheter|commander|envoyer|supprimer|réserver)",
+    re.I,
+)
+
+
+def commits(label: str) -> bool:
+    """The page's own label of a button says clicking it commits something ("Pay now", "Confirm booking")."""
+    return bool(label) and bool(COMMIT_BUTTON.search(label))
+
+
 SEARCH_BOX = re.compile(r"\bsearch\b|\bpesquis|\bbusca|\bbuscar\b|\bsuche\b|\brecherch", re.I)
+
+
+def is_post_box(label: str) -> bool:
+    """The page's own label of a field says it's for a public post ("What's happening?", "Start a post")."""
+    return bool(label) and bool(POST_BOX.search(label)) and not SEARCH_BOX.search(label)
 
 
 def is_message_box(label: str) -> bool:
     """The page's own label of a field says it's for a message to someone ("Write a message…", "Reply",
-    "Your response"), and not a search box ("Search messages")."""
-    return bool(label) and bool(MESSAGE_BOX.search(label)) and not SEARCH_BOX.search(label)
+    "Your response") or a public post, and not a search box ("Search messages")."""
+    return bool(label) and bool(MESSAGE_BOX.search(label) or POST_BOX.search(label)) and not SEARCH_BOX.search(label)
+
+
+def posts_publicly(labels: list[str]) -> bool:
+    """Every field it types into that sends is a post box: a public post, not a message to someone."""
+    sending = [label for label in labels if is_message_box(label)]
+    return bool(sending) and all(is_post_box(label) for label in sending)
 
 
 def sends_message(name: str, labels: list[str]) -> bool:
@@ -204,10 +246,12 @@ def classify(name: str, args: dict, page_site: str = "", labels: list[str] | Non
         if not TYPING[name].types(args):
             return Action("read")
         if labels is not None and sends_message(name, labels):
-            return Action("send", page_site)
+            return Action("send", page_site, what="post" if posts_publicly(labels) else "")
         if labels is not None and search_box(name, labels):
             return Action("type", page_site, what="search_box")
         return Action("type", page_site)
+    if name == "browser_click" and labels and commits(labels[0]):
+        return Action("other", page_site, what="commit")
     if name in AUTO or name == "browser_tabs":
         return Action("read")
     return Action("other", page_site)
@@ -230,21 +274,28 @@ class Form:
         """The approved values, placed back into the tool's arguments."""
         if name in TYPING:
             return TYPING[name].apply(args, values)
+        if name == "browser_click":  # nothing on its card to change
+            return args
         return json.loads(values[0])
 
 
-def form_for(name: str, args: dict, site: str, signer: str = "", chat: str = "") -> Form:
+def form_for(name: str, args: dict, site: str, signer: str = "", chat: str = "", post: bool = False) -> Form:
     """The card for a browser call. `signer`: it types into a message box, signed in that name in code
     (SPEC §3.4), on the card, so the person sees the signature and can change it."""
     where = f" on {site}" if site else ""
     if name in TYPING:
         form = TYPING[name].form(args, where)
-        if signer:
+        if signer and post:  # everyone who sees the person's profile reads it
+            form.title = f"Make a public post on {site}?"
+        elif signer:
             form.title = f"Send this message to {chat} on {site}?" if chat else f"Send this message on {site}?"
             for f in form.fields:
                 if f.label == "Text" or MESSAGE_BOX.search(f.label):
                     f.value = messages.signed(f.value, signer, medium="chat")
-            if chat:  # last, so the edited values still map to the call's fields in order
+            if chat and not post:  # last, so the edited values still map to the call's fields in order
                 form.fields.append(Field("To", chat, "info"))
         return form
+    if name == "browser_click":
+        label = str(args.get("element", "")).strip() or "this"
+        return Form(f"Click “{label}”{where}?", [Field("Button", label, "info")])
     return Form(f"Run “{name}”{where}?", [Field("Arguments", json.dumps(args, ensure_ascii=False))])

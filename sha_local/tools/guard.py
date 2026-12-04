@@ -22,7 +22,7 @@ from ..policy import addresses, chats
 from ..policy.browser import open_action
 from ..policy.chats import user_driven
 from ..policy.gate import Action, Facts, Verdict, decide, explain
-from ..policy.urls import check_url
+from ..policy.urls import check_url, host_of
 from . import trust
 from .registry import ToolContext, ToolResult
 
@@ -32,7 +32,7 @@ MESSAGE_FOLLOWS = "They sent a new message instead: read it before you go on."
 
 
 def facts(ctx: ToolContext) -> Facts:
-    return Facts(shown=ctx.task.seen_urls, opened=ctx.task.opened_sites)
+    return Facts(shown=ctx.task.seen_urls, opened=ctx.task.opened_hosts)
 
 
 def allow_key(action: Action) -> str:
@@ -173,12 +173,15 @@ async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verd
     if verdict.outcome == "refuse":
         return url, verdict, ToolResult(SEARCH_INSTEAD, error=True)
     if verdict.outcome == "card":
-        fields = [Field("Address", url, "info")]
+        if verdict.why == "made_up":  # what sha put in the address is what goes out
+            title = f"Write data on {action.site}?"
+            fields = [Field("Data", addresses.data_of(url), "info"), Field("Address", url, "info")]
+        else:
+            title = f"Open {action.site}?"
+            fields = [Field("Address", url, "info")]
         why = explain(verdict.why, action.site)
         allow = allow_key(action)  # the site: every address on it, data and all, for the rest of the topic
-        _, refused = await ask(
-            ctx, "action", f"Open {action.site}?", fields, why=why, allow=allow, allow_for=action.site
-        )
+        _, refused = await ask(ctx, "action", title, fields, why=why, allow=allow, allow_for=action.site)
         if refused:
             return url, verdict, refused
     return url, verdict, None
@@ -215,6 +218,6 @@ def opened(ctx: ToolContext, url: str) -> None:
     the address as shown, so neither asks again (SPEC §5.2)."""
     site, _ = check_url(url)
     if site:
-        ctx.task.opened_sites.add(site)
+        ctx.task.opened_hosts.add(host_of(url))
     if k := addresses.key(url):
         ctx.task.seen_urls.add(k)

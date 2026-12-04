@@ -290,7 +290,7 @@ async def test_trusted_cards_run_without_asking_and_are_still_counted(setup, llm
     audit = b"\n".join(fe.vault.records(fe.dir / "audit.jsonl")).decode()
     assert '"trusted": "site:shop.example"' in audit and "fe@example.com" not in audit
     [row] = trust.listing(fe)
-    assert row["count"] >= 2 and row["levels"] == ["ask", "read", "write"]  # trusted, still counted
+    assert row["count"] >= 2 and row["levels"] == ["ask", "read", "write", "post"]  # trusted, still counted
     assert trust.label("site:shop.example") == ("shop.example", "site")
 
     chat.read = len(chat.sent)
