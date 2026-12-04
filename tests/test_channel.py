@@ -365,7 +365,7 @@ async def test_settings_show_the_households_model(tmp_path):
         {
             "id": "qwen3.6-35b",
             "name": "Qwen3.6 35B",
-            "note": "The best model for a 16 GB graphics card.",
+            "note": "A good model for a 16 GB graphics card, with a long context (128k) for very long tasks.",
             "ready": True,
         },
         # listed, but the model server doesn't offer it (not this computer's preset): the app can't choose it
@@ -378,7 +378,7 @@ async def test_settings_show_the_households_model(tmp_path):
         {
             "id": "qwen3.8-27b",
             "name": "Qwen3.8 27B (trial)",
-            "note": "Better at browsing, a little slower; a 64k context.",
+            "note": "The best model for a 16 GB graphics card, with a shorter context (64k).",
             "ready": False,
         },
     ]
