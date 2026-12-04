@@ -6,6 +6,8 @@ tools: web_search
 ---
 # Google's results page
 
+- Always navigate by clicking, do not form URL
+
 The page is Playwright's YAML: each line `- role "name" [ref=…]`, what's inside it indented below.
 
 - AI Overview comes first: Google's own summary. A lead, not a source: check what matters on a result's page.
