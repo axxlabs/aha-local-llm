@@ -77,29 +77,6 @@ def type_code(ref: str, text: str, submit: bool, rng: random.Random | None = Non
     )
 
 
-def insert_code(ref: str, text: str, submit: bool, rng: random.Random | None = None, newline: str = "Enter") -> str:
-    """Text too long to type key by key: click into the field and insert it a line at a time, `newline` between
-    lines (Shift+Enter in a message box: seen 2026-12-04, a WhatsApp message longer than MAX_HUMAN_TYPING went to
-    the browser's own typing, its new line pressed Enter, and the signature was sent as a second message)."""
-    rng = rng or random.Random()
-    if newline not in NEWLINES:
-        raise ValueError("newline")
-    literal = json.dumps(json.dumps(text.split("\n")))
-    enter = (
-        f"await page.waitForTimeout({rng.randint(150, 400)}); await page.keyboard.press('Enter'); " if submit else ""
-    )
-    return (
-        f"async (page) => {{ const el = page.locator({_locator(ref)}); {_move_to_element(rng)}"
-        "await el.click({ timeout: 5000 }); await el.fill(''); "
-        f"const lines = JSON.parse({literal}); "
-        "for (let i = 0; i < lines.length; i++) { "
-        f"if (i) await page.keyboard.press('{newline}'); "
-        "if (lines[i]) await page.keyboard.insertText(lines[i]); "
-        "await page.waitForTimeout(80 + Math.floor(Math.random() * 120)); } "
-        f"{enter}return 'ok'; }}"
-    )
-
-
 def parse_taps(value: str, width: int, height: int) -> list[tuple[int, int]] | None:
     """A check card's taps, 'x,y;x,y' in the screenshot's pixels. None if malformed or outside it."""
     value = value.strip()
