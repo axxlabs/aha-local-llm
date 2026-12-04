@@ -407,6 +407,15 @@ async def test_a_search_is_googles_own_page_read_in_the_browser(two, config):
         and '- link "Directions" [ref=e6]' in result.text
     )
     assert not ctx.task.opened_hosts  # a search opens nothing: no Google host is vouched for
+    # Kept, encrypted, as the browser gave it and as the model got it, the last 20 (to look at misreadings)
+    kept = sorted((fe.dir / "searches").glob("*.json"))
+    saved = fe.vault.read_json(kept[-1])
+    assert saved["query"] == "drive time" and saved["model"] == result.text and "[ref=e5]" in saved["browser"]
+    assert b"drive time" not in kept[-1].read_bytes()  # encrypted
+    ctx.task.allowed.add("search")  # "Always allow" ticked: no card for the searches below
+    for _ in range(web.KEPT_SEARCHES + 2):
+        await web.web_search({"query": "drive time"}, ctx)
+    assert len(list((fe.dir / "searches").glob("*.json"))) == web.KEPT_SEARCHES
 
 
 async def test_search_shows_each_emails_labels(google, two, config):

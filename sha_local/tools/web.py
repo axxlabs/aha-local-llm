@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -86,7 +87,28 @@ async def web_search(args: dict, ctx: ToolContext) -> ToolResult:
         f"Google's results for “{query}” (its answer box, when it has one, comes first; read a result with "
         f"fetch_url on its reference, e.g. e12):\n{result.text}"
     )
+    keep_search(ctx, query, result)
     return result
+
+
+KEPT_SEARCHES = 20
+
+
+def keep_search(ctx: ToolContext, query: str, result: ToolResult) -> None:
+    """Each search as the browser gave it and as the model got it, encrypted with the account's data (the last
+    KEPT_SEARCHES), to look at when the model misreads results (2026-12-04, the owner: "make it so google search
+    results are saved before sending to the model so you can look at it")."""
+    if ctx.account is None:
+        return
+    folder = ctx.account.dir / "searches"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    ctx.account.vault.write_json(
+        folder / f"{stamp}.json",
+        {"query": query, "topic": ctx.task.topic, "browser": result.full or result.text, "model": result.text},
+    )
+    for old in sorted(folder.glob("*.json"))[:-KEPT_SEARCHES]:
+        old.unlink(missing_ok=True)
 
 
 def google_url(query: str) -> str:
