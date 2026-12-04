@@ -242,7 +242,12 @@ def register(reg: Registry) -> None:
             "fetch_url",
             "Read a web page: returns its main text, title and date. Use it to check facts and "
             "numbers on the actual page.",
-            params(["url"], url=string("The page's full http(s) address, or a link's reference on the page in view")),
+            params(
+                ["url"],
+                url=string(
+                    "A link's reference on the page in view (e12), or an address the user gave or a page showed"
+                ),
+            ),
             fetch_url,
             shows=True,
         )

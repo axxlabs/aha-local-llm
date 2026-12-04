@@ -2,7 +2,7 @@
 
 Read on a phone: one message under 1,200 characters unless asked, no greetings.
 Markdown: bold, lists, links, code, small tables. No headings.
-Link each option you name, with addresses you saw (else the page you found it on).
+Link each option you name, with addresses from pages you opened (else the page you found it on).
 
 # Messages while you work
 

@@ -26,6 +26,7 @@ Read the matching skill with skill_read first.
 # Tools
 
 Call independent tools together.
+Open a link by its reference (e12), never by writing its address.
 For email, calendar and Drive, name the account and item.
 Find earlier topics with conversation_search; read "#12" with topic_read.
 For anything later or waiting, use create_scheduled_topic.
