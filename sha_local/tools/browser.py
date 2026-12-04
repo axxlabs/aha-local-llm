@@ -154,11 +154,11 @@ def make_handler(name: str):
         if refused := check_targets(name, args, ctx):  # before any card: a call that would fail never asks
             return refused
         if opens(name, args):  # the same rules as fetch_url (SPEC §5.2 rules 5–7)
-            url, verdict, refused = await guard.open_address(ctx, str(args.get("url", "")), name)
+            url, _, refused = await guard.open_address(ctx, str(args.get("url", "")), name)
             if refused:
                 return refused
             action = open_action(url)
-            return await ran(session, name, {**args, "url": url}, action, ctx, verdict)
+            return await ran(session, name, {**args, "url": url}, action, ctx)
         site = host = ""
         if classify(name, args, "", labels_of(name, args, ctx)).kind in ("type", "other", "send"):
             try:
@@ -216,14 +216,12 @@ def make_handler(name: str):
     return handler
 
 
-async def ran(session, name: str, args: dict, action, ctx: ToolContext, verdict=None) -> ToolResult:
+async def ran(session, name: str, args: dict, action, ctx: ToolContext) -> ToolResult:
     """Run an action that may go out (it passed the gate, with or without a card), and say what went, in the same
     words either way (SPEC §5.1)."""
     what = entered(name, args, ctx)  # before the page changes: its labels are this page's
     result = await run_approved(session, name, args, ctx)
     if action.kind == "open":
-        if verdict is not None:
-            result = guard.unless_valid(verdict, str(args.get("url", "")), result)
         if not result.error:
             guard.opened(ctx, str(args.get("url", "")))
         return result

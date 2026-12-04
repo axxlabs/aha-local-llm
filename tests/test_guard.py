@@ -58,7 +58,7 @@ async def test_a_send_always_shows_a_card():
 async def test_opening_a_new_site_shows_its_address_and_runs_once_approved():
     c = ctx(Decision(True, ["https://example.com/"]))
     url, verdict, refused = await guard.open_address(c, "https://example.com/", "fetch_url")
-    assert refused is None and verdict.outcome == "card" and not verdict.written and url == "https://example.com/"
+    assert refused is None and verdict.outcome == "card" and url == "https://example.com/"
     kind, title, values, _ = c.approvals.asked[0]
     assert (kind, title, values) == ("action", "Open example.com?", ["https://example.com/"])
 
@@ -113,7 +113,7 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
     acct = accounts.create("Test Person")
     c = ctx(Decision(True, ["x"]))
     c.account = acct
-    _, verdict, _ = await guard.open_address(c, "https://www.hartmanncapital.com/portfolio/forg3d", "fetch_url")
+    _, verdict, _ = await guard.open_address(c, "https://www.hartmanncapital.com/", "fetch_url")
     assert verdict.outcome == "card" and len(c.approvals.asked) == 1  # off: it asks
 
     actions.set_opens_any(acct, True, via="security")
@@ -121,12 +121,16 @@ async def test_security_can_open_any_site_to_read_without_asking(accounts):
     c.account = acct
     _, verdict, refused = await guard.open_address(c, "https://www.another-example.com/", "fetch_url")
     assert refused is None and verdict.outcome == "run" and verdict.why == "open_any" and c.approvals.asked == []
-    # A path or extra host labels sha wrote can carry data: the switch doesn't cover them
-    for url in ("https://another-example.net/d4t4", "https://d4t4.another-example.org/", "https://x.github.io/"):
+    # Extra host labels sha wrote can carry data: the switch doesn't cover them (a path it wrote is refused anyway)
+    for url in ("https://d4t4.another-example.org/", "https://x.github.io/"):
         c = ctx(Decision(False, []))
         c.account = acct
         _, verdict, _ = await guard.open_address(c, url, "fetch_url")
         assert verdict.why != "open_any" and len(c.approvals.asked) == 1, url
+    c = ctx(Decision(False, []))
+    c.account = acct
+    _, verdict, refused = await guard.open_address(c, "https://another-example.net/d4t4", "fetch_url")
+    assert verdict.outcome == "refuse" and refused.error and c.approvals.asked == []
     c = ctx(Decision(True, ["x"]))
     c.account = acct
     made_up = Action("open", site="example.org", url="https://example.org/find?name=Ana")

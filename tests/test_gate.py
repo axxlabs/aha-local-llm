@@ -9,7 +9,7 @@ from sha_local.policy.gate import Action, Facts, decide
 def test_every_card_says_why_in_code():
     """The (i) on a card: the rule that asked, decided and worded by code (SPEC §5.2, §7.4)."""
     from sha_local import approvals
-    from sha_local.policy.gate import WHY, explain
+    from sha_local.policy.gate import WHY, Verdict, explain
 
     plain = Facts()
     cases = [
@@ -19,7 +19,6 @@ def test_every_card_says_why_in_code():
         (Action("type", "waitrose.com"), plain, "type"),
         (Action("search", "google.com", "https://www.google.com/search?q=x"), plain, "search"),
         (Action("open", "x.com", "https://x.com/"), plain, "open"),
-        (Action("open", "x.com", "https://x.com/a?d=1"), plain, "made_up"),
         (Action("other", "x.com"), plain, "other"),
         (Action("other", "x.com", what="commit"), plain, "commit"),
     ]
@@ -28,6 +27,8 @@ def test_every_card_says_why_in_code():
         assert (verdict.outcome, verdict.why) == ("card", why), action
         assert "{site}" not in explain(why, action.site)
     assert set(WHY) == {why for _, _, why in cases}
+    # an address it wrote itself is no card at all: refused (2026-12-04)
+    assert decide(Action("open", "x.com", "https://x.com/a?d=1"), plain) == Verdict("refuse", "made_up")
     assert "types into waitrose.com" in explain("type", "waitrose.com") and "in Security" in explain("open")
     assert explain("trusted") == ""  # a run: no card, no reason
     for kind in (

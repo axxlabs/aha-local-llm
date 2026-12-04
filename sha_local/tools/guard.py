@@ -58,9 +58,7 @@ def allow_key(action: Action) -> str:
 def check(ctx: ToolContext, action: Action, tool: str) -> Verdict:
     """The gate's verdict, then the person's choices: where it goes trusted enough in Security (SPEC §5.7), or
     "always" in this topic, runs without asking. Every card that comes up is counted for Security, shown or not.
-    An address sha wrote itself with data in it asks even on a trusted site: trust is for where it goes, not for
-    what sha made up (the topic's "always", ticked on that very card, covers it). A run because of trust or an
-    "always" is audited (the tool and what it covers, never the values)."""
+    A run because of trust or an "always" is audited (the tool and what it covers, never the values)."""
     verdict = decide(action, facts(ctx))
     if verdict.outcome != "card":
         return verdict
@@ -68,17 +66,17 @@ def check(ctx: ToolContext, action: Action, tool: str) -> Verdict:
     if ctx.account is not None and places:
         trust.seen(ctx.account, places)
     key = allow_key(action)
-    if ctx.account is not None and verdict.why != "made_up" and trust.trusted(ctx.account, places):
-        verdict, covered = Verdict("run", "trusted", written=verdict.written), ",".join(d for d, _ in places)
+    if ctx.account is not None and trust.trusted(ctx.account, places):
+        verdict, covered = Verdict("run", "trusted"), ",".join(d for d, _ in places)
     elif key and key in ctx.task.allowed:
-        verdict, covered = Verdict("run", "allowed", written=verdict.written), key
+        verdict, covered = Verdict("run", "allowed"), key
     elif (
         ctx.account is not None
         and verdict.why == "open"
         and addresses.plain_home(action.url)
         and trust.opens_any(ctx.account)
     ):
-        verdict, covered = Verdict("run", "open_any", written=verdict.written), action.site or ""
+        verdict, covered = Verdict("run", "open_any"), action.site or ""
     else:
         return verdict
     if ctx.account is not None:
@@ -164,42 +162,23 @@ async def send(
 
 
 async def open_address(ctx: ToolContext, url: str, tool: str) -> tuple[str, Verdict, ToolResult | None]:
-    """Opening an address, in the browser or by fetch_url, through the gate (SPEC §5.2 rule 7): the gate's verdict
-    (`written`: the caller opens it with `unless_valid`), and the result to return instead when it doesn't open."""
+    """Opening an address, in the browser or by fetch_url, through the gate (SPEC §5.2 rule 7): the gate's verdict,
+    and the result to return instead when it doesn't open."""
     url = ctx.task.short_urls.get(url, url)  # copied from the view, shortened: the address the page had
     action = open_action(url)
     verdict = check(ctx, action, tool)
     if verdict.outcome == "block":
         return url, verdict, blocked(verdict.why)
     if verdict.outcome == "refuse":
-        return url, verdict, ToolResult(SEARCH_INSTEAD, error=True)
+        return url, verdict, ToolResult(made_up(url) if verdict.why == "made_up" else SEARCH_INSTEAD, error=True)
     if verdict.outcome == "card":
-        if verdict.why == "made_up":  # what sha put in the address is what goes out
-            title = f"Write data on {action.site}?"
-            fields = [Field("Data", addresses.data_of(url), "info"), Field("Address", url, "info")]
-        else:
-            title = f"Open {action.site}?"
-            fields = [Field("Address", url, "info")]
+        title, fields = f"Open {action.site}?", [Field("Address", url, "info")]
         why = explain(verdict.why, action.site)
-        allow = allow_key(action)  # the site: every address on it, data and all, for the rest of the topic
+        allow = allow_key(action)  # the site, for the rest of the topic
         _, refused = await ask(ctx, "action", title, fields, why=why, allow=allow, allow_for=action.site)
         if refused:
             return url, verdict, refused
     return url, verdict, None
-
-
-def unless_valid(verdict: Verdict, url: str, result: ToolResult) -> ToolResult:
-    """An address the model wrote itself, opened: kept only if it's valid (SPEC §5.2 "Made-up addresses"). The
-    open is the check: an HTTP error (4xx, 5xx), a name that doesn't resolve or a page that didn't load gives the
-    model the way to find the page instead (seen: a tracking page's address from memory, a 404)."""
-    if not verdict.written:
-        return result
-    from .browser_page import http_status
-
-    status = http_status(result.text) if result.kind == "page" else None
-    if result.error or (status is not None and status >= 400):
-        return ToolResult(made_up(url), error=True)
-    return result
 
 
 SEARCH_INSTEAD = "Not opened: that's a search engine's results page. Search with web_search instead."
@@ -208,10 +187,8 @@ SEARCH_INSTEAD = "Not opened: that's a search engine's results page. Search with
 def made_up(url: str) -> str:
     home = addresses.home(url)
     return (
-        f"Not opened: {url} isn't in anything you read in this task or the user sent, so you put it together "
-        f"yourself, and such addresses are usually wrong. A link on a page you read: fetch_url its reference (e12). "
-        f"Else: Open the site's home page, {home}, and find the page from there (its menus, links or search box), "
-        "or search the web for it. Never write another address yourself."
+        f"URL blocked: {url} wasn't seen previously. Please navigate: open a link on a page you read by its ref "
+        f"(e12), or the site's home page, {home}, and its links."
     )
 
 

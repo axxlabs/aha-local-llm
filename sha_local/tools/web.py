@@ -35,8 +35,7 @@ HEADERS = {
 
 
 async def fetch_url(args: dict, ctx: ToolContext) -> ToolResult:
-    """fetch_url's address through the gate (SPEC §5.2), then read; one the model wrote itself is kept only if it's
-    valid (guard.unless_valid)."""
+    """fetch_url's address (or a link's ref on the page in view) through the gate (SPEC §5.2), then read."""
     from .browser_page import REF, link_address
 
     url = str(args.get("url", "")).strip()
@@ -49,10 +48,10 @@ async def fetch_url(args: dict, ctx: ToolContext) -> ToolResult:
                 "search again, or open the page again, for new refs.",
                 error=True,
             )
-    url, verdict, refused = await guard.open_address(ctx, url, "fetch_url")
+    url, _, refused = await guard.open_address(ctx, url, "fetch_url")
     if refused:
         return refused
-    result = guard.unless_valid(verdict, url, await read(url, ctx))
+    result = await read(url, ctx)
     if not result.error and not by_ref:  # a link followed opens its page's site, not the redirect's (google.com)
         guard.opened(ctx, url)
     return result
@@ -214,7 +213,7 @@ async def show_image(args: dict, ctx: ToolContext) -> ToolResult:
     if ctx.send is None:
         return ToolResult("The chat isn't available right now.", error=True)
     url = str(args.get("url", "")).strip()
-    url, verdict, refused = await guard.open_address(ctx, url, "show_image")
+    url, _, refused = await guard.open_address(ctx, url, "show_image")
     if refused:
         return refused
     page, refused = await get_public(url)
@@ -222,7 +221,7 @@ async def show_image(args: dict, ctx: ToolContext) -> ToolResult:
         return refused
     assert page is not None
     if page.status >= 400:
-        return guard.unless_valid(verdict, url, ToolResult(f"The address returned HTTP {page.status}.", error=True))
+        return ToolResult(f"The address returned HTTP {page.status}.", error=True)
     if len(page.body) > MAX_PAGE_BYTES:
         return ToolResult("That image is too large to send.", error=True)
     picture = image(page.body)
