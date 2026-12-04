@@ -132,6 +132,9 @@ GOOGLE = """- Page URL: https://www.google.com/search?q=jensen+huang+senate
 - link [ref=e50] [cursor=pointer]:
   - /url: /goto?url=CAESgAIBxCJF1ztlIyqZ
   - heading "The six biggest moments from Jensen Huang's grilling in ..." [level=3] [ref=e51]
+- link [ref=e60] [cursor=pointer]:
+  - /url: /goto?url=CAESx
+  - 'heading "In full: Huang testifies YouTube" [level=3] [ref=e61]':
 ```"""
 
 
@@ -149,4 +152,5 @@ def test_a_link_to_another_site_shows_its_address_so_it_is_never_rebuilt():
     assert "maps.google.com" not in shown and "tbm=isch" not in shown and "goto" not in shown
     # Google's own result: a link with no name, its title a heading inside it, labelled with that title
     assert "[The six biggest moments from Jensen Huang's grilling in ...](e50)" in shown
+    assert "[In full: Huang testifies YouTube](e60)" in shown  # a heading with a colon is YAML-quoted
     assert addresses.key(url) in addresses.seen_in(GOOGLE)

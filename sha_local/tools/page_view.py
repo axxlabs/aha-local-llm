@@ -120,6 +120,9 @@ def inner_words(lines: list[str], n: int) -> str:
         if len(below) - len(below.lstrip()) <= depth:
             return ""
         s = below.strip().removeprefix("- ")
+        if s.startswith("'") and "':" in s:  # a YAML-quoted key, as in compact()
+            head, _, rest = s[1:].partition("':")
+            s = head.replace("''", "'") + ":" + rest
         if s.startswith("/"):
             continue
         m = LINE.match(s)
