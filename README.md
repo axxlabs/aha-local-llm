@@ -106,7 +106,7 @@ Setting it up takes about 15 minutes, once per household, on the computer:
      `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/drive`;
    - **Clients**: create a client of type **Desktop app** and download its JSON file.
 2. `sha mail setup --client ~/Downloads/client_secret_….json` (it's stored encrypted; delete the download).
-3. Each person connects in the app: Settings → Connections → Connect, with only what they want sha to use
+3. Each person connects in the app: Settings → Connections → Add, with only what they want sha to use
    ticked (default: all three); on a phone, the last page won't load: copy its address into the app. Or on the
    computer: `sha mail connect <person> --services gmail,calendar,drive` (on a phone, paste the last page's
    address into the terminal). They sign in with Google; past "Google hasn't

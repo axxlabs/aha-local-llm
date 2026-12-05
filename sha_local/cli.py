@@ -739,7 +739,7 @@ def cmd_mail(a) -> None:
             }
         )
         print("Saved the Google OAuth client (encrypted on this computer). You can delete the downloaded file.")
-        print("Next: each person taps Connect in the app (Settings → Connections), or: sha mail connect <person>")
+        print("Next: each person taps Add in the app (Settings → Connections), or: sha mail connect <person>")
         return
     if a.action == "status":
         for row in admin({"cmd": "mail_status"})["accounts"]:
