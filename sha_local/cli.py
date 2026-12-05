@@ -263,13 +263,93 @@ def cmd_restore(a) -> None:
     print(f"Sealed the recovery key to this computer ({with_key}). Start sha with `sha restart`.")
 
 
+def existing(path: Path) -> Path:
+    """The path, or its nearest folder that exists."""
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return path
+
+
 def disk_encrypted(path: Path) -> bool:
-    src = subprocess.run(["findmnt", "-n", "-o", "SOURCE", "--target", str(path)], capture_output=True, text=True)
-    device = src.stdout.strip().split("[", 1)[0]
+    """Whether a file, folder or block device (/dev/…) sits on dm-crypt."""
+    if str(path).startswith("/dev/"):
+        device = str(path)
+    else:
+        src = subprocess.run(
+            ["findmnt", "-n", "-o", "SOURCE", "--target", str(existing(path))], capture_output=True, text=True
+        )
+        device = src.stdout.strip().split("[", 1)[0]
     if not device:
         return False
     tree = subprocess.run(["lsblk", "-n", "-s", "-o", "TYPE", device], capture_output=True, text=True)
     return "crypt" in tree.stdout.split()
+
+
+HOST = Path("/")  # where /proc, /sys and /etc are read from (tests point it elsewhere)
+COREDUMP_DIRS = {"external": "/var/lib/systemd/coredump", "journal": "/var/log/journal"}
+
+
+def read_host(path: str) -> str:
+    try:
+        return (HOST / path.lstrip("/")).read_text()
+    except OSError:
+        return ""
+
+
+def coredump_storage() -> str:
+    """systemd-coredump's Storage= (its default: external), the last setting of its config files winning."""
+    storage = "external"
+    names = ["usr/lib/systemd/coredump.conf", "etc/systemd/coredump.conf"]
+    drop_ins = {}
+    for d in ("usr/lib", "etc", "run"):
+        for f in sorted((HOST / d / "systemd" / "coredump.conf.d").glob("*.conf")):
+            drop_ins[f.name] = str(f.relative_to(HOST))
+    for name in names + [drop_ins[k] for k in sorted(drop_ins)]:
+        for line in read_host(name).splitlines():
+            if m := re.match(r"\s*Storage\s*=\s*(\w+)", line):
+                storage = m.group(1).lower()
+    return storage
+
+
+def exposure_warnings(data: Path) -> list[tuple[str, str]]:
+    """Where memory or data can reach a disk unencrypted (SPEC §3.8.1): label, what to do. Warnings, never
+    failures."""
+    out: list[tuple[str, str]] = []
+    for line in read_host("/proc/swaps").splitlines()[1:]:
+        name = line.split()[0].replace("\\040", " ") if line.split() else ""
+        if name and not name.startswith("/dev/zram") and not disk_encrypted(Path(name)):
+            out.append((f"swap {name} isn't encrypted", "memory swapped out stays on disk; use zram or encrypted swap"))
+    sleep = read_host("/sys/power/disk").strip()
+    resume = re.search(r"(^|\s)resume=", read_host("/proc/cmdline"))
+    if (sleep and sleep != "[disabled]") or resume:
+        out.append(("hibernation is possible", "it writes memory to disk; disable it, or encrypt swap"))
+    pattern = read_host("/proc/sys/kernel/core_pattern").strip()
+    where = None
+    if pattern.startswith("|"):
+        if "systemd-coredump" in pattern:
+            where = COREDUMP_DIRS.get(coredump_storage())
+    elif pattern:
+        where = str(Path(pattern).parent) if pattern.startswith("/") else str(data)
+    if where and not disk_encrypted(Path(where)):
+        out.append(
+            (
+                f"core dumps are kept unencrypted in {where}",
+                "a crash writes memory there; Storage=none in coredump.conf",
+            )
+        )
+    if not disk_encrypted(data):
+        out.append(
+            (
+                "data folder isn't on an encrypted disk",
+                "sha encrypts its own files, not model files or freed SSD blocks; full-disk encryption (LUKS) does",
+            )
+        )
+    return out
+
+
+def print_warnings(warnings: list[tuple[str, str]]) -> None:
+    for label, hint in warnings:
+        print(f"warn {label}\n     {hint}")
 
 
 # ---- commands
@@ -901,9 +981,7 @@ def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, 
         )
     )
     out.append((f"{need.ram} GB of RAM, found {ram} GB", ram_ok, f"a computer with {need.ram} GB of RAM"))
-    where = models
-    while not where.exists() and where != where.parent:
-        where = where.parent
+    where = existing(models)
     free = shutil.disk_usage(where).free // 1024**3
     out.append(
         (
@@ -939,6 +1017,7 @@ def cmd_preflight(a) -> None:
     tpm = subprocess.run(["systemd-analyze", "has-tpm2", "-q"], capture_output=True).returncode == 0
     hint = "" if tpm else "\n     without one, the data key is sealed to the disk only"
     print(f"{'ok  ' if tpm else 'warn'} TPM{hint}")
+    print_warnings(exposure_warnings(HOME_DATA))
     raise SystemExit(0 if all(ok for _, ok, _ in checks) else 1)
 
 
@@ -990,12 +1069,7 @@ def cmd_doctor(a) -> None:
         "sha install creates it; `sudo systemctl status sha-key` says why it isn't unsealed; after a TPM reset or a"
         " move, `sha restore` with your recovery code",
     )
-    if not disk_encrypted(HOME_DATA):
-        print(
-            "warn data folder isn't on an encrypted disk\n"
-            "     sha encrypts its own files, but model files, swap and old plaintext blocks on an SSD aren't;\n"
-            "     full-disk encryption (LUKS) covers them."
-        )
+    print_warnings(exposure_warnings(HOME_DATA))
     if (HOME_DATA / "agent.sock").exists():
         st = admin({"cmd": "status"})
         check(
