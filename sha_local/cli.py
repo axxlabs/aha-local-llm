@@ -20,6 +20,7 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -55,6 +56,7 @@ QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cb
 QWEN38 = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9"
 FILE_SHA256 = {
     "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
+    "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": "9c964e657212fea1f24905dd7b0a89b82fd807d19fab0b41da14251b07b88fbe",
     "Qwen3.6-35B-A3B-mmproj-F16.gguf": "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f",
     "Qwen3.8-27B-UD-IQ3_S.gguf": "d847e2c1e4aa276e4b7b8e9ad7628050e61e165d49ab995407bc36677a6f3864",
     "Qwen3.8-27B-mmproj-F16.gguf": "cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e",
@@ -64,8 +66,12 @@ MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision pro
         "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
         "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
     },
-    "qwen3.6-35b-8gb": {  # the same files, in a preset for an 8 GB card
+    "qwen3.6-35b-12gb": {  # the same files, in a preset for a 12 GB card
         "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
+    },
+    "qwen3.6-35b-8gb": {  # the same model at 3 bits, for an 8 GB card and 16 GB of RAM
+        "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf",
         "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
     },
     "qwen3.8-27b": {  # on trial (2026-12-04): first in the browsing bench
@@ -283,6 +289,7 @@ UPDATES = {  # `sha init --updates` (SPEC §3.9): what the daily timer does on a
 def cmd_init(a) -> None:
     if HOME_CONFIG.exists() and not a.force:
         die(f"{HOME_CONFIG} already exists (use --force to replace it).")
+    model = a.model or pick_model(*machine()) or TIERS[0]
     pin = a.pin or fetch_pin(a.gateway)
     print(f"Gateway key fingerprint: {fingerprint(pin)}")
     print("Check it matches the one your gateway operator publishes. It's pinned now; sha refuses any other key.")
@@ -297,7 +304,7 @@ def cmd_init(a) -> None:
             language=language_tag(a.language) if a.language else host_language(),
             models_dir=Path(a.models).expanduser(),
             device=a.device,
-            model=a.model,
+            model=model,
             settings=settings_toml(UPDATES[a.updates]),
         )
     )
@@ -306,7 +313,7 @@ def cmd_init(a) -> None:
 
     start(HOME_DATA)  # born at today's storage version (SPEC §3.8.3)
     HOME_DATA.chmod(0o700)
-    print(f"Wrote {HOME_CONFIG}.")
+    print(f"Wrote {HOME_CONFIG} (model {model}).")
     ensure_data_key()
     print("Next: `sha install`.")
 
@@ -365,19 +372,18 @@ def render_models_ini(config: Config) -> str:
     def files(block: list[str]) -> tuple[str, ...]:
         return tuple(Path(x.split("=", 1)[1].strip()).name for x in block if re.match(r"(model|mmproj)\s*=", x))
 
-    # Presets that share files are one model for different cards, the biggest card first: the household's and those
-    # for smaller cards go to the server, never one for a bigger card than the household's.
-    order = [name(b) for b in blocks if name(b) != "*"]
-    first = {files(b): order.index(name(b)) for b in reversed(blocks) if name(b) != "*"}
-    for b in blocks:
-        if name(b) == config.llm_model:
-            first[files(b)] = order.index(name(b))
+    # The household's preset and those needing no more card and RAM than it, never one for a bigger machine.
+    ours = MODEL_NEEDS.get(config.llm_model, MODEL_NEEDS[TIERS[0]])
 
     def here(block: list[str]) -> bool:
         if name(block) == "*":
             return True
-        mine = files(block)
-        return order.index(name(block)) >= first[mine] and all((config.models_dir / f).exists() for f in mine)
+        need = MODEL_NEEDS[name(block)]
+        return (
+            need.vram <= ours.vram
+            and need.ram <= ours.ram
+            and all((config.models_dir / f).exists() for f in files(block))
+        )
 
     return "\n".join("\n".join(b) for b in blocks if here(b)).rstrip("\n") + "\n"
 
@@ -832,13 +838,57 @@ def cmd_update(a) -> None:
         die(f"sha update: {e}")
 
 
-# What each model needs of the machine (SPEC §3.9 `sha preflight`): graphics memory and free disk, in GB. The
-# 8 GB preset's are an estimate, not yet measured.
-MODEL_NEEDS = {"qwen3.6-35b": (16, 30), "qwen3.6-35b-8gb": (8, 30), "qwen3.8-27b": (16, 15)}
+@dataclass(frozen=True)
+class Needs:
+    vram: int  # GB of graphics memory
+    ram: int  # GB of RAM
+    disk: int  # GB free for its files
 
 
-def preflight_checks(models: Path, model: str = "qwen3.6-35b") -> list[tuple[str, bool, str]]:
-    """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix."""
+# What each model needs of the machine (SPEC §3.2, §3.9 `sha preflight`). Worked out from the files' sizes; only the
+# 16 GB one is measured.
+MODEL_NEEDS = {
+    "qwen3.6-35b": Needs(16, 32, 30),
+    "qwen3.6-35b-12gb": Needs(12, 32, 30),
+    "qwen3.6-35b-8gb": Needs(8, 16, 16),
+    "qwen3.8-27b": Needs(16, 16, 15),
+}
+TIERS = ("qwen3.6-35b", "qwen3.6-35b-12gb", "qwen3.6-35b-8gb")  # what preflight and init pick, best first
+
+
+def machine() -> tuple[int, int]:
+    """This computer's graphics memory (MiB, the biggest card; 0 without nvidia-smi) and RAM (whole GiB)."""
+    vram = 0
+    if shutil.which("nvidia-smi"):
+        q = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True
+        )
+        vram = max((int(x) for x in q.stdout.split() if x.isdigit()), default=0)
+    ram = 0
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemTotal:"):
+                ram = int(line.split()[1]) // (1024 * 1024)
+    except OSError:
+        pass
+    return vram, ram
+
+
+def fits(model: str, vram: int, ram: int) -> tuple[bool, bool]:
+    """Whether the card and the RAM are big enough for the model. A card reports a little under its size, and RAM
+    up to 2 GB under (firmware, an integrated GPU)."""
+    need = MODEL_NEEDS[model]
+    return vram >= (need.vram - 1) * 1024, ram >= need.ram - 2
+
+
+def pick_model(vram: int, ram: int) -> str | None:
+    """The best preset this machine runs (TIERS), or None."""
+    return next((m for m in TIERS if all(fits(m, vram, ram))), None)
+
+
+def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, bool, str]]:
+    """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix. Without
+    a model, the best one the machine runs."""
     out: list[tuple[str, bool, str]] = []
     out.append(("systemd-creds", bool(shutil.which("systemd-creds")), "a Linux with systemd 255 or later"))
     rootless = (
@@ -853,17 +903,24 @@ def preflight_checks(models: Path, model: str = "qwen3.6-35b") -> list[tuple[str
             "sudo dnf install podman  (Debian/Ubuntu: sudo apt install podman)",
         )
     )
-    vram = 0
-    if shutil.which("nvidia-smi"):
-        q = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True
-        )
-        vram = max((int(x) for x in q.stdout.split() if x.isdigit()), default=0)
+    vram, ram = machine()
+    picked = model or pick_model(vram, ram)
+    smallest = MODEL_NEEDS[TIERS[-1]]
     out.append(
         (
-            f"NVIDIA GPU with {MODEL_NEEDS[model][0]} GB, found {round(vram / 1024)} GB",
-            vram >= (MODEL_NEEDS[model][0] - 1) * 1024,
-            f"an NVIDIA GPU with {MODEL_NEEDS[model][0]} GB of memory and its driver (nvidia-smi)",
+            f"model {picked}" if picked else "a model that fits",
+            picked is not None,
+            f"at least an NVIDIA GPU with {smallest.vram} GB and {smallest.ram} GB of RAM",
+        )
+    )
+    model = picked or TIERS[-1]
+    need = MODEL_NEEDS[model]
+    card_ok, ram_ok = fits(model, vram, ram)
+    out.append(
+        (
+            f"NVIDIA GPU with {need.vram} GB, found {round(vram / 1024)} GB",
+            card_ok,
+            f"an NVIDIA GPU with {need.vram} GB of memory and its driver (nvidia-smi)",
         )
     )
     cdi = (
@@ -878,21 +935,17 @@ def preflight_checks(models: Path, model: str = "qwen3.6-35b") -> list[tuple[str
             "install the NVIDIA Container Toolkit, then sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
         )
     )
-    ram = 0
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemTotal:"):
-                ram = int(line.split()[1]) // (1024 * 1024)
-    except OSError:
-        pass
-    out.append((f"32 GB of RAM, found {ram} GB", ram >= 30, "a computer with 32 GB of RAM"))
+    out.append((f"{need.ram} GB of RAM, found {ram} GB", ram_ok, f"a computer with {need.ram} GB of RAM"))
     where = models
     while not where.exists() and where != where.parent:
         where = where.parent
     free = shutil.disk_usage(where).free // 1024**3
-    need = MODEL_NEEDS[model][1]
     out.append(
-        (f"{need} GB free for the models in {where}, found {free} GB", free >= need, "free some space, or --models")
+        (
+            f"{need.disk} GB free for the models in {where}, found {free} GB",
+            free >= need.disk,
+            "free some space, or --models",
+        )
     )
     uv = shutil.which("uv") or ""
     out.append(
@@ -1058,7 +1111,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument(
         "--device", choices=["gpu", "cpu"], default="gpu", help="where the model runs: the GPU, or RAM (slower)"
     )
-    s.add_argument("--model", choices=list(MODEL_FILES), default="qwen3.6-35b", help="the model to start on")
+    s.add_argument(
+        "--model", choices=list(MODEL_FILES), help="the model to start on (default: the best this machine runs)"
+    )
     s.add_argument("--app", default="https://app.sha.axxlabs.ai", help="where pairing links open the sha app")
     s.add_argument(
         "--updates",
@@ -1115,7 +1170,9 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(fn=cmd_memory)
     s = sub.add_parser("preflight", help="check this computer before installing sha")
     s.add_argument("--models", default="~/sha-models", help="where the model files will go")
-    s.add_argument("--model", choices=list(MODEL_FILES), default="qwen3.6-35b", help="the model it will run")
+    s.add_argument(
+        "--model", choices=list(MODEL_FILES), help="the model it will run (default: the best this machine runs)"
+    )
     s.set_defaults(fn=cmd_preflight)
     s = sub.add_parser("update", help="install the newest release (release installs)")
     s.add_argument("--check", action="store_true", help="only say whether a newer release exists")

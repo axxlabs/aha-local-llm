@@ -28,11 +28,11 @@ class Model:
     note: str
 
 
-# In the order the app shows them; the ids are the presets of deploy/models.ini (SPEC §3.2): models for 12 and
-# 24 GB cards come later.
+# In the order the app shows them; the ids are the presets of deploy/models.ini (SPEC §3.2).
 MODELS: dict[str, Model] = {
-    "qwen3.6-35b": Model("Qwen3.6 35B", "Balanced. For 16 GB+ graphics cards."),
-    "qwen3.6-35b-8gb": Model("Qwen3.6 35B (8 GB)", "Fast. For 8 GB+ graphics cards."),
+    "qwen3.6-35b": Model("Qwen3.6 35B", "Balanced. For 16 GB+ graphics cards and 32 GB RAM."),
+    "qwen3.6-35b-12gb": Model("Qwen3.6 35B (12 GB)", "Balanced. For 12 GB+ graphics cards and 32 GB RAM."),
+    "qwen3.6-35b-8gb": Model("Qwen3.6 35B (8 GB)", "Less careful. For 8 GB+ graphics cards and 16 GB RAM."),
     "qwen3.8-27b": Model("Qwen3.8 27B (trial)", "Thorough and slow. For 16 GB+ graphics cards."),
 }
 

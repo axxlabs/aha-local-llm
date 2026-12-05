@@ -365,14 +365,20 @@ async def test_settings_show_the_households_model(tmp_path):
         {
             "id": "qwen3.6-35b",
             "name": "Qwen3.6 35B",
-            "note": "Balanced. For 16 GB+ graphics cards.",
+            "note": "Balanced. For 16 GB+ graphics cards and 32 GB RAM.",
             "ready": True,
         },
         # listed, but the model server doesn't offer it (not this computer's preset): the app can't choose it
         {
+            "id": "qwen3.6-35b-12gb",
+            "name": "Qwen3.6 35B (12 GB)",
+            "note": "Balanced. For 12 GB+ graphics cards and 32 GB RAM.",
+            "ready": False,
+        },
+        {
             "id": "qwen3.6-35b-8gb",
             "name": "Qwen3.6 35B (8 GB)",
-            "note": "Fast. For 8 GB+ graphics cards.",
+            "note": "Less careful. For 8 GB+ graphics cards and 16 GB RAM.",
             "ready": False,
         },
         {

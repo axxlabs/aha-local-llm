@@ -243,14 +243,19 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
     only_default = cli.render_models_ini(config)
     assert "[*]" not in only_default or "fit = on" in only_default  # the shared settings stay
     assert "[qwen3.6-35b]" not in only_default and "[qwen3.6-35b-8gb]" not in only_default  # no files yet
-    for f in cli.model_files(config):
-        f.write_text("x")
+    for model in cli.MODEL_FILES:
+        for f in cli.model_files(config, model):
+            f.write_text("x")
     big = cli.render_models_ini(config)
-    assert big.index("[qwen3.6-35b]") < big.index("[qwen3.6-35b-8gb]") and "reasoning-budget = 1024" in big
-    config = dataclasses.replace(config, llm_model="qwen3.6-35b-8gb")
-    small = cli.render_models_ini(config)
-    assert "[qwen3.6-35b-8gb]" in small and "[qwen3.6-35b]" not in small
-    assert "c = 65536" in small and "; The same model for an 8 GB card" in small  # its comment travels with it
+    order = ["[qwen3.6-35b]", "[qwen3.6-35b-12gb]", "[qwen3.6-35b-8gb]", "[qwen3.8-27b]"]
+    assert [big.index(x) for x in order] == sorted(big.index(x) for x in order) and "reasoning-budget = 1024" in big
+    mid = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-12gb"))
+    assert "[qwen3.6-35b-12gb]" in mid and "[qwen3.6-35b-8gb]" in mid
+    assert "[qwen3.6-35b]" not in mid and "[qwen3.8-27b]" not in mid  # a 16 GB card's
+    small = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb"))
+    assert "[qwen3.6-35b-8gb]" in small and "[qwen3.6-35b]" not in small and "[qwen3.6-35b-12gb]" not in small
+    assert "c = 65536" in small and "cache-ram = 1024" in small and "; 8 GB card, 16 GB RAM" in small  # and comment
+    assert set(cli.MODEL_NEEDS) == set(MODELS) and set(cli.TIERS) <= set(MODELS)
 
 
 def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, capsys):
@@ -268,7 +273,7 @@ def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, caps
     monkeypatch.setattr(
         cli.subprocess, "run", lambda cmd, check: (got.append(cmd[-1].rsplit("/", 1)[-1]), Path(cmd[5]).touch())
     )
-    cli.cmd_models(SimpleNamespace(action="download", model="qwen3.6-35b-8gb"))
+    cli.cmd_models(SimpleNamespace(action="download", model="qwen3.6-35b-12gb"))
     assert got == ["Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf", "mmproj-F16.gguf"]
     assert "sha install" in capsys.readouterr().out  # the server offers it after that
     got.clear()
