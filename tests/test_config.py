@@ -240,3 +240,42 @@ def test_preflight_picks_the_model_by_card_and_ram(tmp_path, monkeypatch):
     machine.update(vram=4096, ram=8)
     got = check()
     assert not got["a model that fits"] and not got["NVIDIA GPU with 8 GB"]
+
+
+def test_preflight_uv_checks_access_not_location(tmp_path, monkeypatch):
+    """SPEC §3.9: uv passes when every user can run it, wherever it is and however PATH spells it."""
+    import os
+
+    from sha_local import cli
+
+    monkeypatch.setattr(cli, "machine", lambda: (16303, 125))
+    public, private = tmp_path / "bin", tmp_path / "private"
+    for d in (public, private):
+        d.mkdir()
+        (d / "uv").write_text("#!/bin/sh\n")
+        (d / "uv").chmod(0o755)
+    private.chmod(0o700)
+    (tmp_path / "sbin").symlink_to(public)
+    (tmp_path / "link").mkdir()
+    (tmp_path / "link" / "uv").symlink_to(private / "uv")
+    tmp_path.chmod(0o755)
+
+    real_stat = os.stat
+
+    def stat(path, *args, **kwargs):  # pytest's own folders above tmp_path count as open to all
+        st = real_stat(path, *args, **kwargs)
+        if str(tmp_path).startswith(str(path)) and str(path) != str(tmp_path):
+            return os.stat_result((st.st_mode | 0o755, *tuple(st)[1:]))
+        return st
+
+    monkeypatch.setattr(cli.os, "stat", stat)
+
+    def uv_check(found):
+        monkeypatch.setattr(cli.shutil, "which", lambda name: found if name == "uv" else None)
+        return next((ok, fix) for label, ok, fix in cli.preflight_checks(tmp_path) if label.startswith("uv,"))
+
+    assert uv_check(str(tmp_path / "sbin" / "uv"))[0]  # through a symlinked folder, like /usr/sbin -> bin
+    assert not uv_check(str(private / "uv"))[0]
+    assert not uv_check(str(tmp_path / "link" / "uv"))[0]  # a symlink into a private folder
+    ok, fix = uv_check(None)
+    assert not ok and "found none" in fix

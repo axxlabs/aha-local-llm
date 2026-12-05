@@ -32,6 +32,7 @@ read -r RELEASE _ < "$SRC/RELEASE" || true  # (no newline at the end is fine)
 case "$RELEASE" in ''|*[!0-9]*) die "RELEASE doesn't start with a release number" ;; esac
 UV="$(command -v uv || true)"
 [ -n "$UV" ] || die "uv is needed (https://docs.astral.sh/uv/, installed for all users, e.g. in /usr/local/bin)"
+UV="$(realpath "$UV")"  # the real folder, not a symlinked one such as /usr/sbin
 
 echo "1. The sha user"
 if ! id sha >/dev/null 2>&1; then

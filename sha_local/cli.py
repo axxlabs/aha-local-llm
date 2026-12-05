@@ -886,6 +886,23 @@ def pick_model(vram: int, ram: int) -> str | None:
     return next((m for m in TIERS if all(fits(m, vram, ram))), None)
 
 
+def usable_by_all(path: str) -> bool:
+    """Whether any user can run the file: it is readable and executable by others, and every folder above it
+    can be entered by others."""
+    try:
+        if os.stat(path).st_mode & 0o005 != 0o005:
+            return False
+        parent = os.path.dirname(path)
+        while True:
+            if not os.stat(parent).st_mode & 0o001:
+                return False
+            if parent == os.path.dirname(parent):
+                return True
+            parent = os.path.dirname(parent)
+    except OSError:
+        return False
+
+
 def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, bool, str]]:
     """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix. Without
     a model, the best one the machine runs."""
@@ -947,11 +964,12 @@ def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, 
             "free some space, or --models",
         )
     )
-    uv = shutil.which("uv") or ""
+    uv = shutil.which("uv")
+    uv = os.path.realpath(uv) if uv else ""
     out.append(
         (
             "uv, installed for all users (sha runs as its own user)",
-            uv.startswith(("/usr/bin/", "/usr/local/bin/", "/bin/")),
+            bool(uv) and usable_by_all(uv),
             f"found {uv or 'none'}; Fedora: sudo dnf install uv, elsewhere UV_INSTALL_DIR=/usr/local/bin with the "
             "installer from https://docs.astral.sh/uv/",
         )
