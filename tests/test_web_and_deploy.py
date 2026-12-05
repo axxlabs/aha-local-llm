@@ -226,14 +226,15 @@ def test_units_render_with_sandboxing(tmp_path, monkeypatch):
     assert f"Volume={tmp_path / 'models'}:/models:ro" in llm
     for text in units.values():
         assert not re.search(r"@[A-Z_]+@", text)
-    # Memory: the model goes first under pressure, is held to the RAM less a few GB, and a killed model process
+    # Memory: the model goes first under pressure, is held to the RAM less 1 GB, and a killed model process
     # leaves the server up, so the agent can go back to the model before (§3.2 "Trying a model").
     assert "PodmanArgs=--oom-score-adj=900" in llm and "OOMScoreAdjust=900" in llm and "OOMPolicy=continue" in llm
-    assert "MemoryHigh=121G" in llm and "MemoryMax=122G" in llm and "MemorySwapMax=2G" in llm
+    assert "MemoryHigh=" not in llm  # the weights' page cache counts: a soft cap would throttle a model that fits
+    assert "MemoryMax=124G" in llm and "MemorySwapMax=4G" in llm
     assert "Restart=on-failure" in llm
     monkeypatch.setattr(cli, "machine", lambda: (8188, 15))
     small = cli.render_units(config)["sha-llm.container"]
-    assert "MemoryHigh=11G" in small and "MemoryMax=12G" in small
+    assert "MemoryMax=14G" in small  # 16 GB: ~13 GB of Q4 weights in page cache, under the cap
     monkeypatch.setattr(cli, "machine", lambda: (0, 0))  # RAM unknown: no limit
     assert "MemoryMax=infinity" in cli.render_units(config)["sha-llm.container"]
 

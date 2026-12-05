@@ -17,7 +17,7 @@ Model offers what the server lists once its files are here. The
 The least card and RAM above are a label, not a block (2026-12-05): Settings → Model says "May be slow on this
 computer" (a smaller card, or the CPU) or "Probably won't fit" (less RAM, or the files bigger than card and RAM
 less 4 GB), and any model may be downloaded. A model chosen is loaded on trial and used only once it loaded; one
-that fails to load, is killed for memory (the model server's `MemoryMax`, RAM less 3 GB) or takes over 4 minutes
+that fails to load, is killed for memory (the model server's `MemoryMax`, RAM less 1 GB) or takes over 4 minutes
 leaves the model before, with "<model> couldn't load on this computer. Back on <model>." `sha models use <id>`
 does the same from the terminal.
 

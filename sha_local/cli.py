@@ -423,15 +423,18 @@ def render_units(config: Config) -> dict[str, str]:
     return out
 
 
-RAM_KEPT = (4, 3)  # GiB the model server leaves the rest of the computer: from MemoryHigh, from MemoryMax
+RAM_KEPT = 1  # GiB below the RAM (MemTotal, rounded down) where the model server's MemoryMax sits
 
 
 def memory_limits(ram: int) -> dict[str, str]:
-    """The model server's memory limits (SPEC §3.6), from the RAM (GiB): it slows down, then is stopped, before it
-    takes what the system, the browser and the agent need. Unknown or small RAM: no limit."""
+    """The model server's MemoryMax (SPEC §3.2 "Memory"), from the RAM (GiB): a last resort, never a throttle.
+    The cgroup counts the page cache of the mmapped weights; a cap under weights + server RSS would force constant
+    reclaim and re-reads (a 16 GB computer runs ~13 GB of Q4 weights), so there's no MemoryHigh and MemoryMax is
+    the RAM less 1 GB: the rest of the computer always holds more than that, so global reclaim comes first and the
+    cap only stops a model that would push everything else out. Unknown or small RAM: no limit."""
     if ram < 8:
-        return {"@MEMORY_HIGH@": "infinity", "@MEMORY_MAX@": "infinity"}
-    return {"@MEMORY_HIGH@": f"{ram - RAM_KEPT[0]}G", "@MEMORY_MAX@": f"{ram - RAM_KEPT[1]}G"}
+        return {"@MEMORY_MAX@": "infinity"}
+    return {"@MEMORY_MAX@": f"{ram - RAM_KEPT}G"}
 
 
 def render_models_ini(config: Config) -> str:
