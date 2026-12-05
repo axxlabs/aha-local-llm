@@ -5,10 +5,13 @@ that doesn't start is put back, data included."""
 
 from __future__ import annotations
 
+import email.message
+import io
 import json
 import shutil
 import subprocess
 import tarfile
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -73,6 +76,97 @@ def test_the_latest_release_is_read_from_githubs_answer():
     }
     assert update.parse_latest(body) == update.Latest(4, {"manifest.json": "https://example.invalid/m"})
     assert update.parse_latest({"tag_name": "v4"}) is None
+
+
+class GitHub:
+    """GitHub's latest-release endpoint: answers in order, and records the headers it was sent."""
+
+    def __init__(self, monkeypatch, tmp_path, *answers):
+        self.answers, self.sent = list(answers), []
+        monkeypatch.setattr(update, "state_file", lambda: tmp_path / "update.json")
+        monkeypatch.setattr(update.urllib.request, "urlopen", self.urlopen)
+
+    def urlopen(self, req, timeout):
+        self.sent.append({k.lower(): v for k, v in req.header_items()})
+        code, headers, body = self.answers.pop(0)
+        if code != 200:
+            raise urllib.error.HTTPError(req.full_url, code, "", headers, None)
+        r = io.BytesIO(json.dumps(body).encode())
+        r.headers = headers
+        return r
+
+
+RELEASE_4 = {"tag_name": "release-4", "assets": [{"name": "m", "browser_download_url": "https://example.invalid/m"}]}
+
+
+def headers(**h) -> email.message.Message:
+    m = email.message.Message()
+    for k, v in h.items():
+        m[k.replace("_", "-")] = v
+    return m
+
+
+def test_a_200_answer_is_read_and_its_etag_kept(monkeypatch, tmp_path):
+    gh = GitHub(monkeypatch, tmp_path, (200, headers(ETag='"a"', Last_Modified="Sat, 05 Dec 2026"), RELEASE_4))
+    assert update.fetch_latest() == update.Latest(4, {"m": "https://example.invalid/m"})
+    assert "if-none-match" not in gh.sent[0]
+    assert update.read_state()["github"]["etag"] == '"a"'
+
+
+def test_the_etag_is_sent_and_a_304_keeps_the_last_release(monkeypatch, tmp_path):
+    gh = GitHub(
+        monkeypatch,
+        tmp_path,
+        (200, headers(ETag='"a"', Last_Modified="Sat, 05 Dec 2026"), RELEASE_4),
+        (304, headers(), None),
+    )
+    first = update.fetch_latest()
+    assert update.fetch_latest() == first
+    assert gh.sent[1]["if-none-match"] == '"a"' and gh.sent[1]["if-modified-since"] == "Sat, 05 Dec 2026"
+
+
+def test_a_304_downloads_nothing_and_isnt_an_error(monkeypatch, tmp_path):
+    GitHub(monkeypatch, tmp_path, (200, headers(ETag='"a"'), RELEASE_4), (304, headers(), None))
+    monkeypatch.setattr(update, "RELEASE_NUMBER", 4)
+    monkeypatch.setattr(update, "has_key", lambda: True)
+    monkeypatch.setattr(update, "fetch_release", lambda *a: pytest.fail("downloaded"))
+    lines: list[str] = []
+    for _ in range(2):
+        assert update.run(False, None, None, None, None, tmp_path, log=lines.append) is None
+    assert lines == ["Up to date (release 4)."] * 2 and update.read_state()["error"] is None
+
+
+def test_a_rate_limit_is_waited_out_until_its_reset(monkeypatch, tmp_path):
+    gh = GitHub(
+        monkeypatch,
+        tmp_path,
+        (403, headers(X_RateLimit_Remaining="0", X_RateLimit_Reset="5000"), None),
+        (200, headers(ETag='"b"'), RELEASE_4),
+    )
+    with pytest.raises(update.RateLimited) as e:
+        update.fetch_latest(now=lambda: 1000)
+    assert e.value.until == 5000
+    with pytest.raises(update.RateLimited):  # before the reset: GitHub isn't asked
+        update.fetch_latest(now=lambda: 4999)
+    assert len(gh.sent) == 1
+    assert update.fetch_latest(now=lambda: 5001).release == 4  # after it: asked again
+    assert "wait_until" not in update.read_state()["github"]
+
+
+def test_a_retry_after_429_is_one_log_line_not_a_failure(monkeypatch, tmp_path):
+    GitHub(monkeypatch, tmp_path, (429, headers(Retry_After="120"), None))
+    monkeypatch.setattr(update, "RELEASE_NUMBER", 4)
+    monkeypatch.setattr(update, "has_key", lambda: True)
+    lines: list[str] = []
+    assert update.run(False, None, None, None, None, tmp_path, log=lines.append) is None
+    assert len(lines) == 1 and lines[0].startswith("GitHub's rate limit: next check after")
+    assert not update.read_state().get("error")
+
+
+def test_a_403_that_isnt_a_rate_limit_still_fails(monkeypatch, tmp_path):
+    GitHub(monkeypatch, tmp_path, (403, headers(X_RateLimit_Remaining="12"), None))
+    with pytest.raises(update.UpdateError, match="GitHub answered 403"):
+        update.fetch_latest()
 
 
 def test_only_a_release_signed_by_the_release_key_is_accepted(tmp_path):

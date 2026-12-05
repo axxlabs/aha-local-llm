@@ -82,17 +82,57 @@ def parse_latest(body: dict) -> Latest | None:
     return Latest(int(m.group(1)), assets)
 
 
-def fetch_latest(timeout: float = 30) -> Latest | None:
-    req = urllib.request.Request(API, headers={"Accept": "application/vnd.github+json", "User-Agent": "sha-update"})
+class RateLimited(UpdateError):
+    """GitHub asks to wait: the check is skipped until `until` (seconds since the epoch), not failed."""
+
+    def __init__(self, until: int):
+        super().__init__(f"GitHub's rate limit: next check after {time.strftime('%H:%M', time.localtime(until))}")
+        self.until = until
+
+
+def rate_limit_until(headers, now: float) -> int | None:
+    """When a 403/429 is a rate limit (Retry-After, or X-RateLimit-Remaining 0), the time it ends."""
+    try:
+        if (after := headers.get("Retry-After")) is not None:
+            return int(now) + max(int(after), 60)
+        if headers.get("X-RateLimit-Remaining") == "0" and (reset := headers.get("X-RateLimit-Reset")):
+            return max(int(reset), int(now) + 60)
+    except ValueError:
+        return int(now) + 3600
+    return None
+
+
+def fetch_latest(timeout: float = 30, now=time.time) -> Latest | None:
+    """Conditional request: GitHub answers 304 to an unchanged ETag/Last-Modified, which its rate limit doesn't
+    count, and the release kept from the last 200 stands. A rate limit is waited out (RateLimited), not retried."""
+    github = read_state().get("github") or {}
+    if (until := github.get("wait_until")) and now() < until:
+        raise RateLimited(until)
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "sha-update"}
+    cached = github.get("latest")
+    if github.get("etag") and "latest" in github:
+        headers["If-None-Match"] = github["etag"]
+    if github.get("last_modified") and "latest" in github:
+        headers["If-Modified-Since"] = github["last_modified"]
+    req = urllib.request.Request(API, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return parse_latest(json.load(r))
+            latest = parse_latest(json.load(r))
+            etag, modified = r.headers.get("ETag"), r.headers.get("Last-Modified")
     except urllib.error.HTTPError as e:
+        if e.code == 304:  # unchanged since the last answer
+            return Latest(cached["release"], cached["assets"]) if cached else None
         if e.code == 404:  # no release yet
             return None
+        if e.code in (403, 429) and (until := rate_limit_until(e.headers or {}, now())):
+            write_state(github={**github, "wait_until": until})
+            raise RateLimited(until) from e
         raise UpdateError(f"GitHub answered {e.code}") from e
     except (OSError, ValueError) as e:
         raise UpdateError(f"couldn't ask GitHub for the latest release: {e}") from e
+    kept = {"release": latest.release, "assets": latest.assets} if latest else None
+    write_state(github={"etag": etag, "last_modified": modified, "latest": kept})
+    return latest
 
 
 def download(url: str, target: Path, timeout: float = 600) -> None:
@@ -311,7 +351,11 @@ def run(
         raise UpdateError("this is a hot-staging install: pull, then `sha install --when-idle`")
     if not has_key():
         raise UpdateError("this release has no release key to check updates with")
-    latest = fetch_latest()
+    try:
+        latest = fetch_latest()
+    except RateLimited as e:  # one line, no failure: the next run after the reset asks again
+        log(f"{e}.")
+        return None
     write_state(latest=latest.release if latest else None, error=None)
     if latest is None or latest.release <= RELEASE_NUMBER:
         log(f"Up to date (release {RELEASE_NUMBER}).")
