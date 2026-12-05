@@ -172,8 +172,9 @@ class Chat:
         image = card.get("image")
         self.sent.append(SimpleNamespace(text="\n".join(lines), buttons=buttons, image=image, card=card))
 
-    async def state(self, account, approval_id, state) -> None:
+    async def state(self, account, approval_id, state, topic=0) -> None:
         self.states.append((approval_id, state))
+        self.state_topics = [*getattr(self, "state_topics", []), topic]
 
     async def next(self, timeout: float = 3) -> SimpleNamespace:
         """The next message not read yet, waiting for it if needed."""

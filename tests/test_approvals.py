@@ -2,7 +2,6 @@
 # Copyright (C) 2026 Axxlabs Limited
 """SPEC §5.3, §11.2: approve, edit, decline, free-text decline, stop, expiry; what runs is what was approved."""
 
-import asyncio
 import json
 
 from sha_local.tools.registry import Tool, params
@@ -78,7 +77,7 @@ async def test_a_message_while_a_card_waits_cancels_it_and_comes_next(agent, llm
     await start_form_task(agent, llm, chat, registry, ran)
     await say(agent, "no, use my work phone")
     await settle(agent)
-    assert ran == [] and chat.states[-1][1] == "declined"
+    assert ran == [] and chat.states[-1][1] == "cancelled"
     msgs = llm.requests[-1]["messages"]
     tool = [i for i, m in enumerate(msgs) if m["role"] == "tool"][-1]
     assert msgs[tool]["content"].startswith("This wasn't done: the user didn't allow it. They sent a new message")
@@ -113,6 +112,6 @@ async def test_every_approval_is_audited(agent, llm, chat, registry, accounts):
 
 
 async def test_unrelated_button_with_no_approval_open(agent, chat):
+    """A tap on a card this computer never had: nothing is said, and nothing outside a topic."""
     await say(agent, "✅", button="ap-abcdef-yes")
-    assert chat.texts()[-1] == "That approval isn't open any more."
-    await asyncio.sleep(0)
+    assert chat.texts() == [] and chat.states == []

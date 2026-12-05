@@ -33,6 +33,7 @@ from . import (
     m0019_no_welcome_item,
     m0020_connection_scopes,
     m0021_no_new_device_note,
+    m0022_cards_closed,
 )
 
 if TYPE_CHECKING:
@@ -71,6 +72,7 @@ MIGRATIONS: tuple[Migration, ...] = tuple(
         m0019_no_welcome_item,
         m0020_connection_scopes,
         m0021_no_new_device_note,
+        m0022_cards_closed,
     )
 )
 LATEST = MIGRATIONS[-1].number if MIGRATIONS else BASELINE

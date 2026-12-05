@@ -151,7 +151,8 @@
       "seq",
       "ts",
       "id",
-      "state"
+      "state",
+      "topic?"
     ],
     "typing": [
       "on",
@@ -250,7 +251,10 @@
       "last",
       "question?",
       "schedule?",
-      "prompt?"
+      "prompt?",
+      "seen?",
+      "news?",
+      "open_card?"
     ],
     "topic_idle": [
       "idle_after"

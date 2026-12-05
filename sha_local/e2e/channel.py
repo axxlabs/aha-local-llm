@@ -285,8 +285,11 @@ class Channel:
     async def card(self, account: Account, card: dict) -> None:
         await self.publish(account, card, notify=True)
 
-    async def state(self, account: Account, approval_id: str, state: str) -> None:
-        await self.publish(account, {"t": "approval_state", "id": approval_id, "state": state})
+    async def state(self, account: Account, approval_id: str, state: str, topic: int = 0) -> None:
+        """A card's state, in the card's own topic (SPEC §5.3): drawn on the card; the topic's `open_card` says
+        whether one is open."""
+        item = {"t": "approval_state", "id": approval_id, "state": state, **({"topic": topic} if topic else {})}
+        await self.publish(account, item)
 
     async def typing(self, account: Account, on: bool, queued: bool = False, wake: bool = False) -> None:
         """ "sha is working…", or, while it waits for another person's request to finish, that it's queued.
@@ -305,6 +308,7 @@ class Channel:
             item["topic"] = topic  # every chat item belongs to the topic it happened in (SPEC §4.1)
         item = {**item, "seq": account.next_seq(), "ts": int(time.time())}
         account.transcript({"kind": "item", "item": item})
+        topics.item_shown(account, item)
         live = {
             **item,
             "item": True,

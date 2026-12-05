@@ -6,6 +6,9 @@ A tool call that needs approval becomes an approval card in the app. The task wa
 person's reply can resolve: the model has no tool, message or argument that reaches this module. Declines,
 expiry, `stop` and errors never run the action (default deny), and what the person approved, edits included,
 is exactly what runs.
+
+Each card's state is a record on disk (cards.py): open, then closed once, before anything else happens. The app
+draws a topic's open card from that record, never from what it finds in its cache (SPEC §5.3 "A card's life").
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import secrets
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from . import messages
+from . import cards, messages, topics
 from .accounts import Account
 from .items import Image
 
@@ -64,7 +67,7 @@ class Out(Protocol):
     """Where approvals are shown (the channel to the person's devices)."""
 
     async def card(self, account: Account, card: dict) -> None: ...
-    async def state(self, account: Account, approval_id: str, state: str) -> None: ...
+    async def state(self, account: Account, approval_id: str, state: str, topic: int = 0) -> None: ...
     async def text(self, account: Account, text: str) -> None: ...
 
 
@@ -236,6 +239,8 @@ class Approvals:
         )
         p.why, p.always = why, always and not KINDS.get(kind, KINDS["action"]).open_inputs
         p.always_for = always_for if p.always else ""
+        topic = topics.TOPIC.get() or 0
+        cards.open_card(account, p.id, topic, kind, title)
         self._pending[account.address] = p
         account.audit(
             {"approval": p.id, "kind": kind, "title": title, "asked": masked(fields, [f.value for f in fields])}
@@ -245,14 +250,15 @@ class Approvals:
             await self.out.card(account, card(p))
             # A card waits until it's answered: the person answers when they check in (SPEC §5.3).
             decision = await asyncio.shield(p.future)
-            state = "approved" if decision.approved else "declined"
+            state = "approved" if decision.approved else "cancelled" if decision.reason == "message" else "declined"
         except asyncio.CancelledError:
             account.audit({"approval": p.id, "decision": "stopped"})
             raise
         finally:
             if self._pending.get(account.address) is p:
                 del self._pending[account.address]
-            await asyncio.shield(self.out.state(account, p.id, state))
+            closed = cards.close(account, p.id, state)  # a tap closed it already: its state stands
+            await asyncio.shield(self.out.state(account, p.id, closed["state"] if closed else state, topic))
         decision.card = p.id
         account.audit(
             {
@@ -274,25 +280,54 @@ class Approvals:
         note: str = "",
         always: bool = False,
     ) -> None:
-        """A tap on a card: approve (with the values as edited in the card) or decline."""
+        """A tap on a card: approve (with the values as edited in the card) or decline. A tap on a card that isn't
+        open gets its state again, in its own topic (SPEC §5.3)."""
         p = self._pending.get(account.address)
         if p is None or approval_id != p.id:
-            await self.out.text(account, messages.APPROVAL_STALE)
+            await self._stale(account, approval_id)
             return
         if decision == "approve":
             final = [f.value for f in p.fields] if values is None else checked_values(p.fields, values)
             if final is None:
-                await self.out.text(account, messages.EDIT_UNCLEAR)
+                token = topics.TOPIC.set((cards.get(account, p.id) or {}).get("topic") or None)  # in its topic
+                try:
+                    await self.out.text(account, messages.EDIT_UNCLEAR)
+                finally:
+                    topics.TOPIC.reset(token)
                 return
+            cards.close(account, p.id, "approved")
             self._resolve(p, Decision(True, final, always=always and p.always))
         elif decision == "decline":
+            cards.close(account, p.id, "declined")
             self._resolve(p, Decision(False, note=str(note)[:MAX_VALUE].strip(), reason="declined"))
+
+    async def _stale(self, account: Account, approval_id: str) -> None:
+        card = cards.get(account, approval_id)
+        if card is None:
+            return  # no such card here: nothing to say, and nowhere to say it
+        if card["state"] == cards.OPEN:  # its task is gone (a restart closes these at start)
+            card = cards.close(account, approval_id, "stopped") or card
+        await self.out.state(account, approval_id, card["state"], card.get("topic") or 0)
 
     def cancel_for_message(self, account: Account) -> None:
         """A message while a card is open cancels it, not allowed; the message goes on to the request like any
         other, so the model reads it right after the call it was waiting on (SPEC §5.3)."""
         if (p := self._pending.get(account.address)) is not None:
+            cards.close(account, p.id, "cancelled")
             self._resolve(p, Decision(False, reason="message"))
+
+    async def reconcile(self, account: Account) -> int:
+        """At start: a card still open belongs to a task that's gone (sha stopped, or was killed). Each is closed as
+        stopped and its state published in its topic. Returns how many."""
+        n = 0
+        for c in cards.open_cards(account):
+            if (p := self._pending.get(account.address)) is not None and p.id == c["id"]:
+                continue
+            closed = cards.close(account, c["id"], "stopped")
+            if closed is not None:
+                await self.out.state(account, c["id"], closed["state"], c.get("topic") or 0)
+                n += 1
+        return n
 
     @staticmethod
     def _resolve(p: Pending, decision: Decision) -> None:

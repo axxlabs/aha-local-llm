@@ -32,7 +32,6 @@ def split_replies(text: str) -> tuple[str, list[str]]:
     return REPLIES.sub("", text).rstrip(), replies[:MAX_REPLIES]
 
 
-APPROVAL_STALE = "That approval isn't open any more."
 # Said in a topic when more of it left the model's view (SPEC §4.1 "A long topic").
 CUT_NOTE = "Older messages here are out of sha's view now; it reads them again when it needs to."
 

@@ -211,3 +211,32 @@ def test_the_topicless_new_device_note_is_removed_and_notes_in_a_topic_stay(tmp_
     assert upgrade(v) == ["no_new_device_note"]
     assert [e["item"]["seq"] for e in acct.read_transcript()] == [1, 3, 4]
     assert upgrade(v) == []
+
+
+def test_cards_left_without_a_state_are_closed_and_the_topicless_stale_texts_go(tmp_path):
+    """m0022 (SPEC §5.3): a card whose task died with it open gets `stopped` in its topic; every card is recorded;
+    the topic-less "That approval isn't open any more." messages go."""
+    from sha_local import cards
+    from sha_local.accounts import Accounts
+    from sha_local.migrations import m0022_cards_closed
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    acct.seq = 5
+    acct.save()
+    stale = m0022_cards_closed.STALE
+    acct.transcript({"kind": "item", "item": {"t": "approval", "id": "a1", "title": "Fill?", "seq": 1, "topic": 2}})
+    acct.transcript({"kind": "item", "item": {"t": "approval_state", "id": "a1", "state": "approved", "seq": 2}})
+    acct.transcript({"kind": "item", "item": {"t": "approval", "id": "a2", "title": "Send?", "seq": 3, "topic": 4}})
+    acct.transcript({"kind": "item", "item": {"t": "msg", "role": "sha", "text": stale, "seq": 4}})
+    acct.transcript({"kind": "item", "item": {"t": "msg", "role": "sha", "text": stale, "seq": 5, "topic": 4}})
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 21}))
+    assert upgrade(v) == ["cards_closed"]
+    items = [e["item"] for e in Accounts(v).all()[0].read_transcript()]
+    assert [i["seq"] for i in items] == [1, 2, 3, 5, 6]
+    assert items[-1] == {**items[-1], "t": "approval_state", "id": "a2", "state": "stopped", "topic": 4}
+    acct = Accounts(v).all()[0]
+    assert acct.seq == 6
+    assert cards.get(acct, "a1")["state"] == "approved" and cards.get(acct, "a2")["state"] == "stopped"
+    assert cards.open_cards(acct) == []
+    assert upgrade(v) == []

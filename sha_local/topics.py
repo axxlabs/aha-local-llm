@@ -7,11 +7,14 @@ the person (typing with it open in the app) or started by a message typed with e
 send it to the background (a schedule: it wakes up on its own, inside the topic). This file is the one place a
 topic's title, state and schedule live:
 
-    {"next": N, "topics": {"<n>": {"n", "title", "first", "created", "last", "state", "question"?,
-                                    "allowed"?, "schedule"?}}}
+    {"next": N, "topics": {"<n>": {"n", "title", "first", "created", "last", "state", "seen", "news"?,
+                                    "open_card"?, "question"?, "allowed"?, "schedule"?}}}
 
 `state`: "" (a plain topic), "scheduled" (it wakes on its own), "waiting" (it waits on the person: a question or
-a card), "done" or "failed" (its schedule ended). The app is told every change with a `topic` item.
+a card), "done" or "failed" (its schedule ended). `last`: when its last message was; `news`: the number of its
+latest item new to the person (sha's message or card); `open_card`: the card waiting on the person, written only by
+cards.py. The app is told every change with a `topic` item, and gets every topic at each sync: what the screen
+shows now comes from here, never from the app's cache (SPEC §6.6).
 """
 
 from __future__ import annotations
@@ -99,6 +102,28 @@ def see(account, n: int, seq: int) -> int | None:
     return None if entry is None else int(entry["seen"])
 
 
+def item_shown(account, item: dict) -> None:
+    """A chat item went out in its topic: a message moves its `last`, and sha's message or card its `news`."""
+    n = item.get("topic")
+    if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+        return
+    t = item.get("t")
+    news = t == "approval" or (
+        t == "msg" and item.get("role") == "sha" and bool(str(item.get("text") or "").strip() or item.get("image"))
+    )
+    if t != "msg" and not news:
+        return
+
+    def fn(e: dict) -> dict:
+        if t == "msg":
+            e = {**e, "last": max(int(e.get("last", 0)), int(item.get("ts", 0)))}
+        if news:
+            e = {**e, "news": max(int(e.get("news", 0)), int(item["seq"]))}
+        return e
+
+    update(account, n, fn, quiet=True)
+
+
 def touch(account, n: int, ts: float | None = None) -> None:
     """Something happened in topic n: it moves to the end of its day in the app (SPEC §4.1 "Order and groups")."""
     stamp = int(time.time() if ts is None else ts)
@@ -166,6 +191,8 @@ def for_app(entry: dict) -> dict:
         "state": entry.get("state", ""),
         "last": entry.get("last", 0),
         "seen": entry.get("seen", 0),
+        "news": entry.get("news", 0),
+        "open_card": entry.get("open_card"),  # always there: an app tells this computer by it (SPEC §6.6)
     }
     if entry.get("question"):
         out["question"] = entry["question"]

@@ -815,3 +815,32 @@ async def test_closing_an_alert_on_one_device_leaves_the_others(tmp_path):
     acct = rig.accounts.find("Ana")
     assert a1["id"] not in [a["id"] for a in acct.devices[phone.dev].alerts]
     assert [a["id"] for a in acct.devices[tablet.dev].alerts] == [a2["id"]]
+
+
+async def test_every_sync_carries_each_topics_open_card_last_and_news(tmp_path):
+    """What the screen shows now is the computer's record, sent whole at every sync (SPEC §6.6); a card's state
+    goes in its own topic."""
+    from sha_local import cards, topics
+
+    rig = Rig(tmp_path)
+    _, phone = await rig.pair()
+    acct = rig.accounts.find("Ana")
+    n = topics.new(acct)
+    token = topics.TOPIC.set(n)
+    try:
+        await rig.channel.message(acct, "hello")
+    finally:
+        topics.TOPIC.reset(token)
+    cards.open_card(acct, "c1", n, "action", "Fill?")
+    phone.inbox()
+    await phone.send({"t": "sync_request", "after": 0})
+    sync = next(m for m in phone.inbox() if m["t"] == "sync")
+    entry = next(t for t in sync["topics"] if t["topic"] == n)
+    assert entry["open_card"] == "c1" and entry["news"] == 1 and entry["last"] > 0
+    cards.close(acct, "c1", "stopped")
+    await rig.channel.state(acct, "c1", "stopped", n)
+    await phone.send({"t": "sync_request", "after": sync["last"]})
+    sync = next(m for m in phone.inbox() if m["t"] == "sync")
+    state = next(m for m in sync["items"] if m["t"] == "approval_state")
+    assert state["topic"] == n and state["state"] == "stopped"
+    assert next(t for t in sync["topics"] if t["topic"] == n)["open_card"] is None

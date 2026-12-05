@@ -91,7 +91,18 @@ class Service:
     async def _send_frame(self, frame) -> None:
         await self.tunnel.send(frame)
 
+    async def _close_orphan_cards(self) -> None:
+        """At start no task runs: a card still open from before (sha stopped or was killed) is closed as stopped,
+        its state published in its topic (SPEC §5.3)."""
+        for account in self.accounts.all():
+            try:
+                if n := await self.agent.approvals.reconcile(account):
+                    log.info("closed %d card(s) left open", n)
+            except Exception:
+                logs.failed(log, "closing cards left open failed")
+
     async def run(self) -> None:
+        await self._close_orphan_cards()
         count = await browser.register(self.registry, self.browser)
         self.background.start()
         pruning = asyncio.create_task(self._prune_history())

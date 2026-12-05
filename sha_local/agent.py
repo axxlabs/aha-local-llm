@@ -68,7 +68,7 @@ class AgentOut(Protocol):
     async def typing(self, account: Account, on: bool, queued: bool = False, wake: bool = False) -> None: ...
     async def waiting(self, account: Account, waits: list[dict]) -> None: ...  # topics waiting behind another
     async def card(self, account: Account, card: dict) -> None: ...
-    async def state(self, account: Account, approval_id: str, state: str) -> None: ...
+    async def state(self, account: Account, approval_id: str, state: str, topic: int = 0) -> None: ...
     async def text(self, account: Account, text: str) -> None: ...
 
 
@@ -201,8 +201,8 @@ class _Counted:
         await self.agent.out.card(account, card)
         await self.agent._typing_frame(account, False)  # waiting for the person now, not working (SPEC §3.3)
 
-    async def state(self, account: Account, approval_id: str, state: str) -> None:
-        await self.agent.out.state(account, approval_id, state)
+    async def state(self, account: Account, approval_id: str, state: str, topic: int = 0) -> None:
+        await self.agent.out.state(account, approval_id, state, topic)
         # Answered: working again, said now rather than at the next tick. Not for a background check, which
         # shows nothing while it works and never turns it off (seen: "sha is working…" stayed after a check's
         # note, once a card in it was answered).
