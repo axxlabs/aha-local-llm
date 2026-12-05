@@ -86,6 +86,7 @@ class Device:
     push: dict | None = None  # Web Push subscription {endpoint, keys: {p256dh, auth}}
     created: int = field(default_factory=lambda: int(time.time()))
     last_seen: int = 0
+    alerts: list[dict] = field(default_factory=list)  # pop-ups this device hasn't closed yet (SPEC §6.6)
 
     @property
     def certificate(self) -> Cert | None:

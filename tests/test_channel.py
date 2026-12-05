@@ -292,7 +292,7 @@ async def test_revoking_another_device(tmp_path):
     await phone.send({"t": "hello", "name": "Phone"})
     phone.inbox()
     _, laptop = await rig.pair()
-    phone.inbox()  # "a new device was paired"
+    phone.inbox()  # the "new device paired" pop-up
     await laptop.send({"t": "hello", "name": "Laptop"})
     laptop.inbox()
     rig.take(E2E)
@@ -744,12 +744,74 @@ async def test_a_strips_stop_stops_only_its_own_topics_run(tmp_path):
 
 
 async def test_the_other_devices_hear_when_a_new_one_pairs(tmp_path):
-    """Whoever scans the QR code first gets in; the person's devices say so, with where to revoke it."""
-    from sha_local.e2e.channel import NEW_DEVICE
-
+    """Whoever scans the QR code first gets in; the person's other devices show a pop-up, the new one doesn't."""
     rig = Rig(tmp_path)
     _, phone = await rig.pair()
     await phone.send({"t": "hello", "name": "Ana's phone"})
-    assert not [m for m in phone.inbox() if m.get("t") == "note"]  # the first device: nothing to tell
+    assert phone.inbox() == []  # the first device: nothing to tell
+    acct = rig.accounts.find("Ana")
+    seq = acct.seq
+    _, laptop = await rig.pair()
+    (alert,) = phone.inbox()
+    assert alert["t"] == "alert" and alert["kind"] == "device_paired" and alert["id"]
+    assert acct.seq == seq and acct.items() == []  # not a chat item: no transcript record, no seq
+    assert acct.devices[laptop.dev].alerts == []
+    await laptop.send({"t": "hello", "name": "Laptop"})
+    await laptop.send({"t": "sync_request", "after": 0})
+    assert [m for m in laptop.inbox() if m.get("t") == "alert"] == []
+
+
+async def test_an_alert_is_resent_at_each_sync_until_seen(tmp_path):
+    rig = Rig(tmp_path)
+    _, phone = await rig.pair()
+    await phone.send({"t": "hello", "name": "P"})
+    phone.inbox()
+    await rig.channel.on_device_status(DeviceStatus(dev=phone.dev, online=False))
     await rig.pair()
-    assert [m["text"] for m in phone.inbox() if m.get("t") == "note"] == [NEW_DEVICE]
+    assert phone.inbox() == []  # offline: kept for its next connect
+    await phone.send({"t": "sync_request", "after": 0})
+    got = phone.inbox()
+    assert [m["t"] for m in got] == ["sync", "alert"]
+    alert = got[1]
+    await phone.send({"t": "sync_request", "after": 0})
+    assert phone.inbox()[1] == alert  # not closed yet: again
+    await phone.send({"t": "alert_seen", "id": alert["id"]})
+    await phone.send({"t": "sync_request", "after": 0})
+    assert [m["t"] for m in phone.inbox()] == ["sync"]
+
+
+async def test_an_offline_device_gets_a_push_for_an_alert(tmp_path):
+    rig = Rig(tmp_path)
+    _, phone = await rig.pair()
+    sub_key = ec.generate_private_key(ec.SECP256R1())
+    point = sub_key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    auth = b"\x05" * 16
+    b64u = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()  # noqa: E731
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": b64u(point), "auth": b64u(auth)}}
+    await phone.send({"t": "hello", "name": "P", "push": sub})
+    phone.inbox()
+    await rig.channel.on_device_status(DeviceStatus(dev=phone.dev, online=False))
+    rig.take(Push)
+    await rig.pair()
+    (push,) = rig.take(Push)
+    plain = http_ece.decrypt(base64.b64decode(push.body), private_key=sub_key, auth_secret=auth, version="aes128gcm")
+    assert c.push_open(phone.pk.push_key, json.loads(plain)) == {"seq": rig.accounts.find("Ana").seq}
+    await phone.send({"t": "sync_request", "after": 0})
+    assert [m["t"] for m in phone.inbox()] == ["sync", "alert"]
+
+
+async def test_closing_an_alert_on_one_device_leaves_the_others(tmp_path):
+    rig = Rig(tmp_path)
+    _, phone = await rig.pair()
+    await phone.send({"t": "hello", "name": "P"})
+    _, tablet = await rig.pair()
+    await tablet.send({"t": "hello", "name": "T"})
+    rig.take(E2E)
+    await rig.pair()
+    frames = rig.take(E2E)
+    (a1,) = [c.decrypt_json(phone.ratchet, f.box) for f in frames if f.dev == phone.dev]
+    (a2,) = [c.decrypt_json(tablet.ratchet, f.box) for f in frames if f.dev == tablet.dev]
+    await phone.send({"t": "alert_seen", "id": a1["id"]})
+    acct = rig.accounts.find("Ana")
+    assert a1["id"] not in [a["id"] for a in acct.devices[phone.dev].alerts]
+    assert [a["id"] for a in acct.devices[tablet.dev].alerts] == [a2["id"]]

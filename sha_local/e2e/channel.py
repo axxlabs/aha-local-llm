@@ -520,6 +520,8 @@ class Channel:
                 **({"release": RELEASE_NUMBER} if RELEASE_NUMBER is not None else {}),  # SPEC §10.2
             }
         )
+        for alert in list(r.device.alerts):  # again on every connect until closed (SPEC §6.6)
+            await r.reply({"t": "alert", **alert})
 
     async def _history(self, r: Request) -> None:
         before, limit = r.msg.get("before"), r.msg.get("limit")
@@ -838,10 +840,31 @@ class Channel:
             body = {"t": "ok", "cert": cert.model_dump_json(), "mac": crypto.b64e(paired.keys.computer_mac())}
             await self.send_frame(Pair(code=frame.code, body=body))
             if had_devices:  # the person's other devices hear of it: whoever scanned the QR code first got in
-                await self.publish(account, {"t": "note", "text": NEW_DEVICE}, notify=True)
+                await self._alert(account, "device_paired", but=dev)
             if not state.done.done():
                 state.done.set_result(account.label)
             log.info("a device was paired")
+
+    async def _alert(self, account: Account, kind: str, but: str) -> None:
+        """A pop-up on every device of the account except `but`, kept until that device closes it (SPEC §6.6).
+        Not a chat item: outside the transcript, no sequence number."""
+        for device in list(account.devices.values()):
+            if device.dev == but:
+                continue
+            alert = {"id": secrets.token_hex(8), "kind": kind, "ts": int(time.time())}
+            device.alerts.append(alert)
+            account.save_device(device)
+            if self.is_online(device):
+                await self._send(account, device, {"t": "alert", **alert})
+            else:
+                await self._push(account, device, {"seq": account.seq})
+
+    async def _alert_seen(self, r: Request) -> None:
+        alert_id = r.msg.get("id")
+        kept = [a for a in r.device.alerts if a.get("id") != alert_id]
+        if len(kept) != len(r.device.alerts):
+            r.device.alerts = kept
+            r.account.save_device(r.device)
 
     async def request_cert(self, dev: str, tag: str, timeout: float = 15, code: str | None = None) -> Cert:
         request_id = secrets.token_hex(8)
@@ -861,9 +884,6 @@ class Channel:
         device.cert = cert.model_dump()
         account.save_device(device)
         await self._send(account, device, {"t": "cert", "cert": cert.model_dump()})
-
-
-NEW_DEVICE = "A new device was paired with your account. If that wasn't you, revoke it in Settings → Your devices."
 
 
 # What each device message does (SPEC §6.5): one handler per type, the only place the types are listed here.
@@ -906,4 +926,5 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "revoke_device": Channel._revoke_device,
     "report_preview": Channel._report_preview,
     "report_send": Channel._report_send,
+    "alert_seen": Channel._alert_seen,
 }

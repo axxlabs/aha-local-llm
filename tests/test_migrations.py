@@ -193,3 +193,21 @@ def test_connections_from_before_the_choice_keep_every_permission_they_had(tmp_p
     conns = google.connections(acct)
     assert conns[0]["scopes"] == list(google.SCOPES) and conns[1]["scopes"] == [google.DRIVE]
     assert upgrade(v) == []
+
+
+def test_the_topicless_new_device_note_is_removed_and_notes_in_a_topic_stay(tmp_path):
+    """m0021: a new device paired is a pop-up now (SPEC §7.4); the old note had no topic and showed as "Untitled"."""
+    from sha_local.accounts import Accounts
+    from sha_local.migrations import m0021_no_new_device_note
+
+    v = vault(tmp_path)
+    acct = Accounts(v).create("Ana")
+    text = m0021_no_new_device_note.TEXT
+    acct.transcript({"kind": "item", "item": {"t": "msg", "role": "me", "text": "hi", "seq": 1, "topic": 1}})
+    acct.transcript({"kind": "item", "item": {"t": "note", "text": text, "seq": 2}})
+    acct.transcript({"kind": "item", "item": {"t": "note", "text": text, "seq": 3, "topic": 1}})
+    acct.transcript({"kind": "item", "item": {"t": "note", "text": "Something else", "seq": 4}})
+    (tmp_path / "format.json").write_text(json.dumps({"rest": 1, "version": 20}))
+    assert upgrade(v) == ["no_new_device_note"]
+    assert [e["item"]["seq"] for e in acct.read_transcript()] == [1, 3, 4]
+    assert upgrade(v) == []
