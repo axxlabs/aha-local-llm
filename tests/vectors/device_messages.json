@@ -111,6 +111,12 @@
     ],
     "security_open_any": [
       "on"
+    ],
+    "connect_start": [
+      "services?"
+    ],
+    "connect_finish": [
+      "redirect"
     ]
   },
   "computer": {
@@ -264,6 +270,11 @@
       "ts",
       "text",
       "topic?"
+    ],
+    "connect": [
+      "url?",
+      "email?",
+      "error?"
     ]
   },
   "pairing": {

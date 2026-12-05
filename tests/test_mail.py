@@ -216,7 +216,9 @@ async def test_without_a_connection_the_tools_say_how_to_connect(google, account
         await call("email_search", {"query": "x"}, ctx),
         await mail.email_send({"to": "a@example.com", "body": "hi"}, ctx),
     ):
-        assert result.error and "sha mail connect" in result.text and "whoever set up sha" in result.text
+        assert (
+            result.error and "Settings → Connections → Connect" in result.text and "whoever set up sha" in result.text
+        )
     assert not google.requests
 
 
@@ -468,7 +470,7 @@ async def test_without_the_permission_it_says_to_connect_again(google, two, conf
     google.read_only = True
     approvals = FakeApprovals(Decision(True))
     result = await mail.email_change({"ids": "m1fe0001", "change": "archive"}, ctx_for(two[0], config, approvals))
-    assert result.error and "sha mail connect" in result.text
+    assert result.error and "Settings → Connections → Connect" in result.text
 
 
 def given(account, *scopes) -> None:
@@ -494,12 +496,12 @@ async def test_each_tool_uses_only_the_permissions_given_and_says_which_is_missi
         await mail.email_send({"to": "a@example.com", "body": "hi"}, ctx),
         await call("calendar_list", {"start": "2026-11-26"}, ctx),
     ):
-        assert result.error and "without letting sha" in result.text and "--services" in result.text
+        assert result.error and "without letting sha" in result.text and "ticked" in result.text
     assert not google.requests
 
     given(fe, gapi.READ)  # Gmail to read, nothing else
     found = await call("email_search", {"query": ""}, ctx)
     assert not found.error and "Booking confirmed" in found.text
     draft = await mail.email_draft({"to": "a@example.com", "body": "hi"}, ctx)
-    assert draft.error and "draft and send email" in draft.text and "--services gmail" in draft.text
+    assert draft.error and "draft and send email" in draft.text and "Gmail ticked" in draft.text
     assert gapi.services(gapi.connections(fe)[0]) == ["gmail"]

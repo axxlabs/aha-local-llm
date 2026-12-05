@@ -11,7 +11,7 @@ import logging
 import os
 import time
 
-from . import __version__, logs, messages, skills, topics
+from . import __version__, actions, logs, messages, skills, topics
 from .accounts import Accounts
 from .agent import Agent
 from .certs import public_b64
@@ -252,10 +252,9 @@ class Service:
             return {"ok": True, "file": target.name}
         if cmd == "mail_connect":
             email, token = str(req.get("email", "")), str(req.get("refresh_token", ""))
-            scopes = [s for s in req.get("scopes") or [] if s in google.SCOPES]
-            if "@" not in email or not token or not scopes:
+            scopes = [str(s) for s in req.get("scopes") or []]
+            if not actions.connect_email(acct, email, token, scopes, via="cli"):
                 return {"ok": False, "error": "missing the address, the token or the permissions given"}
-            google.add_connection(acct, "gmail", email, token, scopes)  # another account, or new permissions
             return {"ok": True, "emails": google.addresses(acct)}
         if cmd == "mail_disconnect":
             email = str(req.get("email", "") or "")

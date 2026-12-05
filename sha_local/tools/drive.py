@@ -60,8 +60,8 @@ NAMES = {FOLDER: "folder", DOC: "Google Doc", SHEET: "Google Sheet", SLIDES: "Go
 
 NO_DRIVE = (
     "Google Drive isn't connected for this person yet: their Google connection was made before sha could use Drive. "
-    "Tell them to run `sha mail connect <their name>` again on the computer and allow Drive on Google's page. Don't "
-    "suggest any other way."
+    "Tell them to connect again in the app (Settings → Connections → Connect) and allow Drive on Google's page. "
+    "Don't suggest any other way."
 )
 API_OFF = (
     "Google says the {api} isn't turned on in the household's Google Cloud app. Tell the user plainly: whoever set "

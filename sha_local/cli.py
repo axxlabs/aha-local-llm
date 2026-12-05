@@ -595,28 +595,26 @@ def cmd_rename(a) -> None:
 # ---- mail (SPEC §3.4 "Email")
 
 
-def oauth_code_from(redirect: str, state: str) -> str:
-    """The authorization code from the address Google redirected to (pasted, or caught on the loopback)."""
-    from urllib.parse import parse_qs
+# What a sign-in that didn't connect says (tools/google_connect.py); the app has its own words.
+SIGN_IN_ERRORS = {
+    "no_client": "No Google OAuth client yet: run `sha mail setup --client <file>` first.",
+    "denied": "Google's page was cancelled. Nothing was saved.",
+    "state": "That isn't the address Google sent you back to (no code, or from another sign-in).",
+    "refused": "Google refused the sign-in. Try `sha mail connect` again.",
+    "no_scopes": "No permission was given on Google's page (every box was left unticked). Nothing was saved.",
+    "no_refresh": "Google didn't return a long-lived token. Remove the app at https://myaccount.google.com/permissions "
+    "and connect again.",
+}
 
-    query = parse_qs(urlsplit(redirect.strip()).query)
-    if query.get("error"):
-        die(f"Google said: {query['error'][0]}")
-    if query.get("state", [""])[0] != state or not query.get("code"):
-        die("That isn't the address Google sent you back to (no code, or from another sign-in).")
-    return query["code"][0]
 
-
-def google_sign_in(client: dict, login_hint: str = "") -> dict:
-    """Installed-app OAuth with PKCE and a loopback redirect. Returns Google's token reply."""
-    import base64
-    import secrets
+def google_sign_in(client: dict, services: list[str], login_hint: str = ""):
+    """`sha mail connect`: the shared sign-in (tools/google_connect.py), caught on the loopback or pasted back."""
+    import asyncio
     import select
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
-    from urllib.parse import urlencode
 
-    import httpx
+    from .tools import google_connect
 
     caught: list[str] = []
 
@@ -633,30 +631,13 @@ def google_sign_in(client: dict, login_hint: str = "") -> dict:
 
     server = HTTPServer(("127.0.0.1", 0), Catch)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    redirect_uri = f"http://127.0.0.1:{server.server_port}/"
-    verifier = secrets.token_urlsafe(64)
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-    state = secrets.token_urlsafe(16)
-    url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(
-        {
-            "client_id": client["client_id"],
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
-            "scope": " ".join(client["scopes"]),
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-            "access_type": "offline",
-            "prompt": "consent",
-            "state": state,
-            **({"login_hint": login_hint} if login_hint else {}),
-        }
-    )
-    print("Open this link and sign in with the Google account to connect:\n")
-    print(f"  {url}\n")
-    print("On this computer, the page says Done when it's finished. On another device the last page won't load:")
-    print("copy its address (it starts with http://127.0.0.1) and paste it here, then Enter.")
-    watch = [sys.stdin]
     try:
+        flow = google_connect.begin(client, services, server.server_port, login_hint)
+        print("Open this link and sign in with the Google account to connect:\n")
+        print(f"  {flow.url}\n")
+        print("On this computer, the page says Done when it's finished. On another device the last page won't load:")
+        print("copy its address (it starts with http://127.0.0.1) and paste it here, then Enter.")
+        watch = [sys.stdin]
         while not caught:
             ready, _, _ = select.select(watch, [], [], 0.5)
             if ready:
@@ -665,28 +646,14 @@ def google_sign_in(client: dict, login_hint: str = "") -> dict:
                     watch = []  # no terminal (stdin closed): wait for the browser alone
                 elif line.strip():
                     caught.append(line.strip())
+        return asyncio.run(google_connect.finish(flow, google_connect.code_from(flow, caught[0])))
+    except google_connect.SignInError as e:
+        die(SIGN_IN_ERRORS.get(e.code, e.code))
     finally:
         server.shutdown()
-    code = oauth_code_from(caught[0] if caught[0].startswith("http") else "http://x" + caught[0], state)
-    r = httpx.post(
-        "https://oauth2.googleapis.com/token",
-        data={
-            "code": code,
-            "client_id": client["client_id"],
-            "client_secret": client["client_secret"],
-            "redirect_uri": redirect_uri,
-            "grant_type": "authorization_code",
-            "code_verifier": verifier,
-        },
-        timeout=20,
-    )
-    if r.status_code != 200:
-        die(f"Google refused the sign-in (HTTP {r.status_code}). Try `sha mail connect` again.")
-    return r.json()
 
 
 def cmd_mail(a) -> None:
-    import httpx
 
     if a.action == "setup":
         if not a.client:
@@ -703,7 +670,7 @@ def cmd_mail(a) -> None:
             }
         )
         print("Saved the Google OAuth client (encrypted on this computer). You can delete the downloaded file.")
-        print("Next: sha mail connect <person>")
+        print("Next: each person taps Connect in the app (Settings → Connections), or: sha mail connect <person>")
         return
     if a.action == "status":
         for row in admin({"cmd": "mail_status"})["accounts"]:
@@ -730,30 +697,14 @@ def cmd_mail(a) -> None:
     chosen = [x.strip().lower() for x in (a.services or "gmail,calendar,drive").split(",") if x.strip()]
     if not chosen or any(x not in google.SERVICES for x in chosen):
         die(f"--services is a comma-separated choice of: {', '.join(google.SERVICES)}")
-    client = {**admin({"cmd": "mail_client"}), "scopes": google.scopes_for(chosen)}
-    tokens = google_sign_in(client, a.email or "")
-    granted = [s for s in tokens.get("scope", "").split() if s in google.SCOPES]
-    if not granted:
-        die("No permission was given on Google's page (every box was left unticked). Nothing was saved.")
-    if not tokens.get("refresh_token"):
-        die(
-            "Google didn't return a long-lived token. Remove the app at https://myaccount.google.com/permissions "
-            "and connect again."
-        )
-    # The address from the sign-in itself (openid email), whatever else was given: Gmail's profile needs Gmail.
-    who = httpx.get(
-        "https://openidconnect.googleapis.com/v1/userinfo",
-        headers={"Authorization": f"Bearer {tokens['access_token']}"},
-        timeout=20,
-    )
-    who.raise_for_status()
-    email = who.json()["email"]
+    signed = google_sign_in(admin({"cmd": "mail_client"}), chosen, a.email or "")
+    email, granted = signed.email, signed.scopes
     done = admin(
         {
             "cmd": "mail_connect",
             "account": a.account,
             "email": email,
-            "refresh_token": tokens["refresh_token"],
+            "refresh_token": signed.refresh_token,
             "scopes": granted,
         }
     )
@@ -1211,7 +1162,7 @@ def main(argv: list[str] | None = None) -> None:
      calendar.calendarlist.readonly and drive.
   4. Clients: create an OAuth client of type "Desktop app" and download its JSON.
   5. sha mail setup --client <that file>
-Then for each person: sha mail connect <person>""",
+Then each person: Settings → Connections → Connect in the app, or sha mail connect <person> here.""",
     )
     s.add_argument("action", choices=["setup", "connect", "disconnect", "status"])
     s.add_argument("account", nargs="?", help="the person (for connect and disconnect)")

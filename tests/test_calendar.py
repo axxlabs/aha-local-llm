@@ -189,7 +189,7 @@ async def test_a_connection_from_before_the_calendar_says_to_connect_again(monke
     gapi._tokens.clear()
     fe, _ = two
     result = await call("calendar_list", {"start": "2026-11-26"}, ctx_for(fe, config))
-    assert result.error and "sha mail connect" in result.text and "again" in result.text
+    assert result.error and "Connections → Connect" in result.text and "again" in result.text
 
 
 def test_calendar_changes_are_sends():

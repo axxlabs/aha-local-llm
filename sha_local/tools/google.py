@@ -58,8 +58,8 @@ TRANSPORT: httpx.AsyncBaseTransport | None = None  # tests put a fake Google her
 
 NOT_GRANTED = (
     "This person connected Google without letting sha {what}, so this can't be done. Say so in plain words: to "
-    "allow it, whoever set up sha connects again on the computer with `sha mail connect <their name> --services "
-    "{service}` (add the others they want too) and ticks that box on Google's page. Don't suggest any other way."
+    "allow it, they connect again in the app (Settings → Connections → Connect) with {service} ticked, and tick "
+    "that box on Google's page. Don't suggest any other way."
 )
 
 
@@ -67,15 +67,17 @@ def unavailable(account, scope: str) -> str:
     """Why a tool needing `scope` can't run: nothing connected, or connected without that permission."""
     if not connections(account):
         return NOT_CONNECTED
-    return NOT_GRANTED.format(what=SCOPE_WORDS.get(scope, "do this"), service=SERVICE_OF.get(scope, "gmail"))
+    return NOT_GRANTED.format(
+        what=SCOPE_WORDS.get(scope, "do this"), service=SERVICE_OF.get(scope, "gmail").capitalize()
+    )
 
 
 NOT_CONNECTED = (
-    "Email isn't connected for this person yet. Explain it in plain words: whoever set up sha on the computer "
-    "connects it there, once for the household: a free Google Cloud app (about 15 minutes; the steps are in "
-    "`sha mail --help` and the Email section of the README at https://github.com/axxlabs/sha-local-llm#email-gmail), "
-    "then `sha mail connect <their name>` on the computer while this person signs in with Google. Their mail stays "
-    "between Google and this computer. Don't suggest any other way to connect."
+    "Email isn't connected for this person yet. Explain it in plain words: they connect it in the app (Settings → "
+    "Connections → Connect) and sign in with Google. Once per household first, whoever set up sha on the computer "
+    "sets up a free Google Cloud app there (about 15 minutes; the steps are in `sha mail --help` and the Email "
+    "section of the README at https://github.com/axxlabs/sha-local-llm#email-gmail). Their mail stays between "
+    "Google and this computer. Don't suggest any other way to connect."
 )
 
 _tokens: dict[tuple[str, str], tuple[str, float]] = {}  # (account id, address) -> (access token, expiry), in memory

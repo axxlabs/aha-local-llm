@@ -106,17 +106,18 @@ Setting it up takes about 15 minutes, once per household, on the computer:
      `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/drive`;
    - **Clients**: create a client of type **Desktop app** and download its JSON file.
 2. `sha mail setup --client ~/Downloads/client_secret_….json` (it's stored encrypted; delete the download).
-3. For each person: `sha mail connect <person> --services gmail,calendar,drive`, with only what they want sha
-   to use (default: all three). They open the link it prints and sign in with Google; past "Google hasn't
+3. Each person connects in the app: Settings → Connections → Connect, with only what they want sha to use
+   ticked (default: all three); on a phone, the last page won't load: copy its address into the app. Or on the
+   computer: `sha mail connect <person> --services gmail,calendar,drive` (on a phone, paste the last page's
+   address into the terminal). They sign in with Google; past "Google hasn't
    verified this app" (Advanced → Go to sha), they tick the boxes for what they chose, and may untick any:
    sha keeps what Google granted and says so when asked for something it wasn't. Connecting again with other
-   `--services` replaces that address's permissions. On a phone, the last
-   page won't load: copy its address into the terminal. Run it again with another Google account to add a second one for the same person: sha searches
+   services replaces that address's permissions. Connect again with another Google account to add a second one for the same person: sha searches
    all of them, and the email card shows which address it sends from. `sha mail status` shows who's connected;
    `sha mail disconnect <person> [--email <address>]` revokes one (or all).
 
 If sha later says email isn't connected for someone who had connected (after a password change, removing
-the app in their Google account, or six months unused), run `sha mail connect <person>` again.
+the app in their Google account, or six months unused), they connect again.
 
 ## Encryption at rest
 

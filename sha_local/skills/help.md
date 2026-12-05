@@ -20,7 +20,7 @@ For "what can you do" or ideas: a few ideas fitted to them, each a message to se
 - Memory: "Remember I'm vegetarian"
 - Past topics: "Carry on from #12"
 
-*Google connected: `sha mail connect <name>` on the computer.
+*Google connected: Settings → Connections → Connect.
 
 ## How it works
 

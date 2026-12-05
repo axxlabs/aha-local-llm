@@ -70,6 +70,18 @@ def link_person(account: Account, dest: str, to: str, via: str) -> bool:
     return done
 
 
+def connect_email(account: Account, email: str, refresh_token: str, scopes: list[str], via: str) -> bool:
+    """A Google sign-in's result, from `sha mail connect` or the app's Connect: stored the same way, encrypted in
+    the account's folder. Another address adds a connection; the same one again replaces its token and its
+    permissions. False if something is missing."""
+    scopes = [s for s in scopes if s in google.SCOPES]
+    if "@" not in email or not refresh_token or not scopes:
+        return False
+    google.add_connection(account, "gmail", email, refresh_token, scopes)
+    account.audit({"email_connected": email, "via": via})
+    return True
+
+
 async def disconnect_email(account: Account, email: str, via: str) -> bool:
     """One connected address, from Settings. Never every one: a message without an address does nothing (every
     one is only `sha` on the computer). False if there was nothing to do."""

@@ -33,7 +33,7 @@ from ..accounts import TASK, Account, Accounts, Device
 from ..certs import needs_renewal
 from ..items import Image
 from ..protocol import E2E, Cert, CertIssued, CertRequest, DeviceStatus, Pair, Push, Report, ReportResult, Revoke, b64
-from ..tools import background, google, trust
+from ..tools import background, google, google_connect, trust
 from . import crypto, webpush
 
 log = logging.getLogger("sha.channel")
@@ -202,6 +202,7 @@ class Channel:
         self.models = models  # the household's model choice (models.ModelChoice), for Settings
         self.drafts: dict[str, reports.Draft] = {}  # by account id: the report the person is looking at (§7.7)
         self._report_waiters: dict[str, asyncio.Future] = {}
+        self.signins = google_connect.Pending()  # Connect in the app, waiting for the pasted address (§3.4)
 
     # ---- output for the agent (agent.AgentOut, approvals.Out)
 
@@ -677,6 +678,30 @@ class Channel:
             }
         )
 
+    async def _connect(self, r: Request) -> None:
+        """Settings → Connections → Connect (SPEC §3.4 "Connecting"): a Google sign-in for this person's own
+        account. The app gets the sign-in link, then the address; never a token. Errors: `{"t": "connect",
+        "error": code}` (tools/google_connect.py)."""
+        try:
+            if r.msg.get("t") == "connect_start":
+                chosen = r.msg.get("services")
+                services = list(google.SERVICES) if chosen is None else chosen
+                if not isinstance(services, list) or not all(isinstance(s, str) for s in services):
+                    raise google_connect.SignInError("bad_services")
+                client = r.account.vault.read_json(google.client_file(r.account.vault), None)
+                flow = google_connect.begin(client, services)
+                self.signins.put(r.account.id, flow)
+                await r.reply({"t": "connect", "url": flow.url})
+                return
+            redirect = clean_text(r.msg.get("redirect"), 4000) or ""
+            signed = await self.signins.finish(r.account.id, redirect)
+        except google_connect.SignInError as e:
+            await r.reply({"t": "connect", "error": e.code})
+            return
+        actions.connect_email(r.account, signed.email, signed.refresh_token, signed.scopes, via="settings")
+        await r.reply({"t": "connect", "email": signed.email})
+        await self._connections(r)
+
     async def _devices(self, r: Request) -> None:
         await r.reply({"t": "devices", "items": self._device_list(r.account, r.device)})
 
@@ -875,6 +900,8 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "security_open_any": Channel._security,
     "connections_request": Channel._connections,
     "email_disconnect": Channel._connections,
+    "connect_start": Channel._connect,
+    "connect_finish": Channel._connect,
     "devices_request": Channel._devices,
     "revoke_device": Channel._revoke_device,
     "report_preview": Channel._report_preview,
