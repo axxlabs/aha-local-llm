@@ -226,7 +226,7 @@ def test_preflight_picks_the_model_by_card_and_ram(tmp_path, monkeypatch):
         (16303, 15, "qwen3.8-27b"),  # all on the card
         (12282, 125, "qwen3.6-35b"),
         (12282, 31, "qwen3.6-35b"),
-        (12282, 15, "qwen3.6-35b-8gb"),  # too little RAM for the 4-bit experts
+        (12282, 15, "qwen3.6-35b"),  # 12 GB and 16 GB: the 4-bit runs (measured)
         (8188, 64, "qwen3.6-35b-8gb"),
         (8188, 15, "qwen3.6-35b-8gb"),
         (6144, 64, None),
@@ -240,7 +240,7 @@ def test_preflight_picks_the_model_by_card_and_ram(tmp_path, monkeypatch):
     got = check()
     assert got["model qwen3.6-35b-8gb"] and got["NVIDIA GPU with 8 GB"] and got["16 GB of RAM"]
     got = check("qwen3.6-35b")  # named: checked against its own needs
-    assert not got["NVIDIA GPU with 12 GB"] and not got["32 GB of RAM"]
+    assert not got["NVIDIA GPU with 12 GB"] and got["16 GB of RAM"]
     machine.update(vram=4096, ram=8)
     got = check()
     assert not got["a model that fits"] and not got["NVIDIA GPU with 8 GB"]

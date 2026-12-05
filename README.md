@@ -39,7 +39,7 @@ can't read your messages: they're end-to-end encrypted) or one you host yourself
 
 - Linux with systemd 255 or later (Fedora, Debian 13, Ubuntu 24.04 and later, DGX OS). Tested on Fedora 44.
 - An NVIDIA GPU with 8 GB of VRAM or more, the NVIDIA driver and the NVIDIA Container Toolkit (CDI)
-- 16 GB of RAM or more (32 GB and a 12 GB+ card run the 4-bit model); 16 to 30 GB of disk for the model
+- 16 GB of RAM or more (a 12 GB+ card runs the 4-bit model); 16 to 30 GB of disk for the model
 - A TPM 2.0 is used when there is one, to seal the keys to this computer (without one they're sealed to the host
   key only)
 

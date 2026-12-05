@@ -372,8 +372,8 @@ async def test_settings_show_the_households_model(tmp_path):
         {
             "id": "qwen3.6-35b",
             "name": "Qwen3.6-35B-A3B-UD-Q4_K_XL",
-            "note": "Mixture of experts, 3B active per token. Fits from 12 GB VRAM up; experts that don't fit run from"
-            " RAM.",
+            "note": "Mixture of experts, 3B active per token. Fits from 12 GB VRAM + 16 GB RAM up; experts that don't"
+            " fit run from RAM.",
             "ready": True,
         },
         {

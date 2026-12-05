@@ -798,7 +798,7 @@ class Needs:
 # system, the browser and the agent.
 MODEL_NEEDS = {
     "qwen3.8-27b": Needs(16, 16, 15),  # all on the card; RAM for the 8 GB prompt cache
-    "qwen3.6-35b": Needs(12, 32, 30),  # on 12 GB: ~16 GB of experts + 8 GB prompt cache in RAM
+    "qwen3.6-35b": Needs(12, 16, 30),  # on 12 GB: ~16 GB of experts mapped from the file; runs on 12 GB + 16 GB
     "qwen3.6-35b-8gb": Needs(8, 16, 16),  # on 8 GB: ~9 GB of experts + 1 GB prompt cache in RAM
 }
 TIERS = tuple(MODEL_NEEDS)  # what preflight and init pick: the first that fits, best first

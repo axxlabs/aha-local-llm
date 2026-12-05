@@ -254,7 +254,7 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
     order = ["[qwen3.8-27b]", "[qwen3.6-35b]", "[qwen3.6-35b-8gb]"]
     assert [big.index(x) for x in order] == sorted(big.index(x) for x in order) and "reasoning-budget = 1024" in big
     assert big.count("load-on-startup = true") == 1 and "[qwen3.6-35b]\nload-on-startup = true" in big  # ours
-    machine.update(vram=12282, ram=31)  # a 12 GB card: not the 27B, though the household's 35B runs
+    machine.update(vram=12282, ram=15)  # a 12 GB card and 16 GB: not the 27B, though the household's 35B runs
     mid = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb"))
     assert "[qwen3.6-35b]" in mid and "[qwen3.8-27b]" not in mid
     assert "[qwen3.6-35b-8gb]\nload-on-startup = true" in mid

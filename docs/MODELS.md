@@ -5,7 +5,7 @@ sha offers these models in the app's **Settings → Model** (SPEC §3.2):
 | Model | Files | Least card and RAM | Why |
 |---|---|---|---|
 | **Qwen3.8-27B-UD-IQ3_S** (`qwen3.8-27b`) | 12.0 GB + vision `mmproj-F16` (0.9 GB) | 16 GB, 16 GB | Dense, all 27B per token: most capable (first in our browsing tests), fast only all on the card. 64k context, 8-bit KV cache (2.3 GB); ~25 tok/s |
-| **Qwen3.6-35B-A3B-UD-Q4_K_XL** (`qwen3.6-35b`) | 22.4 GB + vision (0.9 GB) | 12 GB, 32 GB | Mixture of experts, 3B active. 128k context, f16 KV cache (2.7 GB). `--fit` keeps what fits on the card; on 12 GB ~16 GB of experts run from RAM, beside the 8 GB prompt cache |
+| **Qwen3.6-35B-A3B-UD-Q4_K_XL** (`qwen3.6-35b`) | 22.4 GB + vision (0.9 GB) | 12 GB, 16 GB | Mixture of experts, 3B active. 128k context, f16 KV cache (2.7 GB). `--fit` keeps what fits on the card; on 12 GB ~16 GB of experts run from RAM, mapped from the file |
 | **Qwen3.6-35B-A3B-UD-IQ3_XXS** (`qwen3.6-35b-8gb`) | 13.2 GB + the same vision file | 8 GB, 16 GB | The same model at 3 bits. 64k context, 8-bit KV cache (0.7 GB), a 1 GB prompt cache in RAM; on 8 GB `--fit` keeps ~2.5 GB of experts on the card, ~8-9 GB in RAM; a 12 GB card keeps ~6.5 GB. Less careful than 4 bits in our browsing tests |
 
 The app names each model after its file. `sha preflight` and `sha init` pick the first of these (best first) the
@@ -22,6 +22,17 @@ browser and the agent.
 Measured on the reference host (RTX 5080 16 GB, 125 GB RAM, Ryzen 7 5700X3D), llama.cpp with `--fit on` and a
 128k context: ~65-80 tok/s generation, ~590 tok/s prompt processing. Qwen overthinks unless `reasoning-budget` is
 capped (1024).
+
+Real use on a 12 GB laptop (RTX 5070 Ti Laptop 12 GB, 15 GiB RAM, zram swap), 2026-12-05, from the model server's
+log:
+
+| Model | Requests | Prompt (tok/s) | Generation (tok/s) |
+|---|---|---|---|
+| `qwen3.6-35b` (4 bits) | 12 | median 133 (27-172); 139-172 for prompts over 1k tokens | median 15.6 (10.3-19.4) |
+| `qwen3.6-35b-8gb` (3 bits) | 21 | median 369 (28-916); 780-916 for prompts over 4k tokens | median 25.3 (21.6-32.0) |
+
+Most requests reuse a ~10k-token cached prefix and process only 12-300 new tokens, which shows as a low prompt
+rate. The first request after loading (10k tokens) was slower: 139 and 419 tok/s.
 
 ## Tried and removed (2026-12-01)
 

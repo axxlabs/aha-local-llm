@@ -35,7 +35,8 @@ MODELS: dict[str, Model] = {
     "qwen3.8-27b": Model("Qwen3.8-27B-UD-IQ3_S", "Dense, all 27B used per token. Most capable. Needs 16 GB VRAM."),
     "qwen3.6-35b": Model(
         "Qwen3.6-35B-A3B-UD-Q4_K_XL",
-        "Mixture of experts, 3B active per token. Fits from 12 GB VRAM up; experts that don't fit run from RAM.",
+        "Mixture of experts, 3B active per token. Fits from 12 GB VRAM + 16 GB RAM up; experts that don't fit run from"
+        " RAM.",
     ),
     "qwen3.6-35b-8gb": Model(
         "Qwen3.6-35B-A3B-UD-IQ3_XXS",
