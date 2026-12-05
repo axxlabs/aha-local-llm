@@ -164,14 +164,12 @@ class Downloads:
         vault: Vault,
         data_dir: Path,
         models_dir: Path,
-        fits: Callable[[str], bool],
         notify: Callable[[], Awaitable[None]],
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.vault = vault
         self.path = data_dir / FILE
         self.models_dir = models_dir
-        self.fits = fits
         self.notify = notify
         self.transport = transport
         self.task: asyncio.Task | None = None
@@ -215,8 +213,6 @@ class Downloads:
             return "bad_model"
         if self.running():
             return None if self.state and self.state["model"] == model else "download_busy"
-        if not self.fits(model):
-            return "wont_fit"
         if all(stamped(self.models_dir / f) for f in MODEL_FILES[model]):
             return None  # here already
         total = sum(FILE_SIZE[f] for f in MODEL_FILES[model] if not stamped(self.models_dir / f))

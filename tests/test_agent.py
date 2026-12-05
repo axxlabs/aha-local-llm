@@ -20,6 +20,19 @@ async def test_plain_answer_and_turn_recorded(agent, llm, chat, accounts):
     assert [t["content"] for t in turns] == ["hi", "Hello Fe!"]
 
 
+async def test_a_model_that_cant_load_is_said_apart_from_one_not_running(agent, llm, chat):
+    """SPEC §3.3: "failed to load" says to choose another model; a server that's down, to try again later."""
+    from sha_local.llm import ModelFailed, ModelUnavailable
+
+    llm.script.append(ModelFailed("model name=m failed to load"))
+    await say(agent, "hi")
+    await settle(agent)
+    llm.script.append(ModelUnavailable("refused"))
+    await say(agent, "hi")
+    await settle(agent)
+    assert chat.texts() == [messages.MODEL_FAILED, messages.MODEL_DOWN]
+
+
 async def test_quick_replies_go_as_buttons_out_of_the_text(agent, llm, chat, accounts):
     llm.answer("Two tables are free. Which one?\n<replies>\n- Book the 8pm table\n2. Show other times\n</replies>")
     await say(agent, "a table for 4 on Saturday")

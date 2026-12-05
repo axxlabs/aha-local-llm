@@ -9,10 +9,17 @@ sha offers these models in the app's **Settings → Model** (SPEC §3.2):
 | **Qwen3.6-35B-A3B-UD-IQ3_XXS** (`qwen3.6-35b-8gb`) | 13.2 GB + the same vision file | 8 GB, 16 GB | The same model at 3 bits. 64k context, 8-bit KV cache (0.7 GB), a 1 GB prompt cache in RAM; on 8 GB `--fit` keeps ~2.5 GB of experts on the card, ~8-9 GB in RAM; a 12 GB card keeps ~6.5 GB. Less careful than 4 bits in our browsing tests |
 
 The app names each model after its file. `sha preflight` and `sha init` pick the first of these (best first) the
-card and RAM allow (`TIERS`, `MODEL_NEEDS` in `sha_local/cli.py`). A bigger card needs no other preset: `--fit`
-puts more on it. `sha install` gives the model server the household's preset, loaded on start, and the others this
-machine's card and RAM allow, when their files are here; Settings → Model offers only what the server lists. The
+card and RAM allow (`TIERS`, `MODEL_NEEDS` in `sha_local/models.py`). A bigger card needs no other preset: `--fit`
+puts more on it. `sha install` gives the model server every preset, the household's loaded on start; Settings →
+Model offers what the server lists once its files are here. The
 12 GB preset `qwen3.6-35b-12gb` (2026-12-05) became `qwen3.6-35b`: a saved choice of it means that one.
+
+The least card and RAM above are a label, not a block (2026-12-05): Settings → Model says "May be slow on this
+computer" (a smaller card, or the CPU) or "Probably won't fit" (less RAM, or the files bigger than card and RAM
+less 4 GB), and any model may be downloaded. A model chosen is loaded on trial and used only once it loaded; one
+that fails to load, is killed for memory (the model server's `MemoryMax`, RAM less 3 GB) or takes over 4 minutes
+leaves the model before, with "<model> couldn't load on this computer. Back on <model>." `sha models use <id>`
+does the same from the terminal.
 
 Sizing (from the GGUF files): the 35B's experts are 19.7 GB at 4 bits, 11.1 GB at 3 bits; the rest (attention,
 shared expert, embeddings) 2.7 and 2.1 GB. Only 10 of its 40 layers have a KV cache (2 KV heads of 256): ~20 KB

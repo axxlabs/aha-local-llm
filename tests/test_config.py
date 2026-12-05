@@ -234,16 +234,40 @@ def test_preflight_picks_the_model_by_card_and_ram(tmp_path, monkeypatch):
     ):
         assert cli.pick_model(vram, ram) == want, (vram, ram)
 
-    def check(model=None) -> dict[str, bool]:
-        return {label.split(",")[0]: ok for label, ok, _ in cli.preflight_checks(tmp_path, model)}
+    def check(model=None, device="gpu") -> dict[str, tuple[bool, bool]]:
+        return {label.split(",")[0]: (ok, hard) for label, ok, _, hard in cli.preflight_checks(tmp_path, model, device)}
 
     got = check()
-    assert got["model qwen3.6-35b-8gb"] and got["NVIDIA GPU with 8 GB"] and got["16 GB of RAM"]
-    got = check("qwen3.6-35b")  # named: checked against its own needs
-    assert not got["NVIDIA GPU with 12 GB"] and got["16 GB of RAM"]
-    machine.update(vram=4096, ram=8)
+    assert got["model qwen3.6-35b-8gb"][0] and got["NVIDIA GPU with 8 GB"][0] and got["16 GB of RAM"][0]
+    got = check("qwen3.6-35b")  # named: its card and RAM only warn (it's tried, and falls back)
+    assert got["NVIDIA GPU with 12 GB"] == (False, False) and got["16 GB of RAM"] == (True, False)
+    machine.update(vram=4096, ram=8)  # below the smallest: blocks unless a model is named
     got = check()
-    assert not got["a model that fits"] and not got["NVIDIA GPU with 8 GB"]
+    assert got["a model that fits"] == (False, True) and got["NVIDIA GPU with 8 GB"] == (False, False)
+    got = check("qwen3.6-35b-8gb")
+    assert got["model qwen3.6-35b-8gb"] == (True, True) and got["16 GB of RAM"] == (False, False)
+    machine.update(vram=0, ram=64)  # no NVIDIA card blocks, unless it runs on the CPU
+    assert check("qwen3.6-35b-8gb")["NVIDIA GPU"] == (False, True)
+    cpu = check("qwen3.6-35b-8gb", "cpu")
+    assert "NVIDIA GPU" not in cpu and "GPU for containers (CDI)" not in cpu
+    disk = next(v for k, v in check().items() if "GB free for the models" in k)
+    assert disk[1]  # free disk space blocks
+
+
+def test_each_model_is_labelled_for_the_machine_never_blocked():
+    """SPEC §3.2: fits, may be slow (a smaller card, or the CPU), or probably won't fit (too little RAM, or files
+    bigger than card and RAM together): a label in Settings → Model only."""
+    from sha_local.models import fit
+
+    for vram, ram, device, want in (
+        (16303, 125, "gpu", {"qwen3.8-27b": "fits", "qwen3.6-35b": "fits", "qwen3.6-35b-8gb": "fits"}),
+        (12282, 15, "gpu", {"qwen3.8-27b": "slow", "qwen3.6-35b": "fits", "qwen3.6-35b-8gb": "fits"}),
+        (8188, 15, "gpu", {"qwen3.8-27b": "slow", "qwen3.6-35b": "wont_fit", "qwen3.6-35b-8gb": "fits"}),
+        (8188, 7, "gpu", {"qwen3.8-27b": "wont_fit", "qwen3.6-35b": "wont_fit", "qwen3.6-35b-8gb": "wont_fit"}),
+        (0, 64, "cpu", {"qwen3.8-27b": "slow", "qwen3.6-35b": "slow", "qwen3.6-35b-8gb": "slow"}),
+        (0, 15, "cpu", {"qwen3.8-27b": "wont_fit", "qwen3.6-35b": "wont_fit", "qwen3.6-35b-8gb": "wont_fit"}),
+    ):
+        assert {m: fit(m, vram, ram, device) for m in want} == want, (vram, ram, device)
 
 
 def test_preflight_uv_checks_access_not_location(tmp_path, monkeypatch):
@@ -276,7 +300,7 @@ def test_preflight_uv_checks_access_not_location(tmp_path, monkeypatch):
 
     def uv_check(found):
         monkeypatch.setattr(cli.shutil, "which", lambda name: found if name == "uv" else None)
-        return next((ok, fix) for label, ok, fix in cli.preflight_checks(tmp_path) if label.startswith("uv,"))
+        return next((ok, fix) for label, ok, fix, _ in cli.preflight_checks(tmp_path) if label.startswith("uv,"))
 
     assert uv_check(str(tmp_path / "sbin" / "uv"))[0]  # through a symlinked folder, like /usr/sbin -> bin
     assert not uv_check(str(private / "uv"))[0]

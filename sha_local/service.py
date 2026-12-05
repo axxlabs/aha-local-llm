@@ -77,9 +77,7 @@ class Service:
             config.push_preview,
             self.models,
         )
-        self.models.downloads = Downloads(
-            self.vault, data, config.models_dir, self.models.fits, self.channel.download_progress
-        )
+        self.models.downloads = Downloads(self.vault, data, config.models_dir, self.channel.download_progress)
         self.tunnel = Tunnel(
             config.gateway_url, config.gateway_pin, self.key, self.accounts, config.household_name, self.channel
         )
@@ -115,13 +113,21 @@ class Service:
             except Exception:
                 logs.failed(log, "closing cards left open failed")
 
+    async def _warm(self) -> None:
+        """A saved choice that can't load goes back to the default first (SPEC §3.2), then the model warms."""
+        try:
+            await self.models.start()
+        except Exception:
+            logs.failed(log, "checking the saved model failed")
+        await self.agent.warm()
+
     async def run(self) -> None:
         await self._close_orphan_cards()
         self.models.downloads.resume()  # a download a restart cut off goes on (SPEC §3.2)
         count = await browser.register(self.registry, self.browser)
         self.background.start()
         pruning = asyncio.create_task(self._prune_history())
-        warming = asyncio.create_task(self.agent.warm())
+        warming = asyncio.create_task(self._warm())
         live = asyncio.create_task(self.channel.diagnostics())  # the app's header (SPEC §7.4 "Live diagnostics")
         log.info("sha %s: %d tools (%d browser)", __version__, len(self.registry.names()), count)
         sock = self.config.data_dir / "agent.sock"
@@ -186,6 +192,18 @@ class Service:
                 "uptime": int(time.time() - self.started),
                 "cache": self.agent.cache.summary(),
             }
+        if cmd == "model_set":  # `sha models use`: as Settings → Model, tried first (SPEC §3.2)
+            model = str(req.get("model", ""))
+            if not await self.models.choosable(model):
+                return {"ok": False, "error": f"{model!r} isn't ready here (listed by the model server, files checked)"}
+            if model == self.models.current:
+                return {"ok": True, "message": f"Already on {model}."}
+            outcome = await self.channel.try_model(None, model)
+            if outcome == "loaded":
+                return {"ok": True, "message": f"Now on {model}."}
+            if outcome in ("busy", "cancelled"):
+                return {"ok": False, "error": "Another model is being tried." if outcome == "busy" else "Cancelled."}
+            return {"ok": False, "error": messages.load_failed(model, self.models.current)}
         if cmd == "pair":
             name = str(req.get("name", "")).strip()
             if not name:

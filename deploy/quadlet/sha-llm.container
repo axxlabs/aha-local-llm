@@ -17,10 +17,21 @@ Tmpfs=/tmp
 Volume=@MODELS@:/models:ro
 Volume=@MODELS_INI@:/config/models.ini:ro
 Exec=--host 0.0.0.0 --port 8081 --models-preset /config/models.ini --models-max 1@CPU_ARGS@
+# Under memory pressure the model is what goes, not the desktop, the browser or the agent (SPEC §3.6).
+PodmanArgs=--oom-score-adj=900
 
 [Service]
 Restart=on-failure
+RestartSec=5
 TimeoutStartSec=600
+# A model too big for this computer: slowed down at MemoryHigh, its process killed at MemoryMax (RAM minus a few
+# GB, stamped by `sha install`). The model server stays up, marks that load failed, and the agent goes back to the
+# model before (SPEC §3.2 "Trying a model").
+OOMScoreAdjust=900
+OOMPolicy=continue
+MemoryHigh=@MEMORY_HIGH@
+MemoryMax=@MEMORY_MAX@
+MemorySwapMax=2G
 
 [Install]
 WantedBy=default.target

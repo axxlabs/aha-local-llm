@@ -21,7 +21,12 @@ TIMINGS = ("prompt_n", "prompt_ms", "predicted_n", "predicted_ms", "cache_n")
 
 
 class ModelUnavailable(Exception):
-    pass
+    """The model server doesn't answer (down, restarting)."""
+
+
+class ModelFailed(ModelUnavailable):
+    """The model server answers, but the model couldn't load (its process ended): retrying the request won't help,
+    and the next request tries the load again (SPEC §3.3)."""
 
 
 @dataclass
@@ -240,15 +245,30 @@ class LLM:
             {k: v for k, v in (data.get("timings") or {}).items() if k in TIMINGS and isinstance(v, (int, float))},
         )
 
+    async def _failed(self) -> bool:
+        """The model server says the model's last load failed."""
+        try:
+            r = await self.client.get(f"{self.url}/models", timeout=10)
+            for m in r.json().get("data", []):
+                if isinstance(m, dict) and m.get("id") == self.model:
+                    return bool((m.get("status") or {}).get("failed"))
+        except (httpx.HTTPError, ValueError, AttributeError):
+            pass
+        return False
+
     async def _post(self, body: dict) -> dict:
         for attempt in range(6):
             try:
                 r = await self.client.post(f"{self.url}/chat/completions", json=body)
             except httpx.TransportError as e:
-                if attempt == 5:
+                if await self._failed():
+                    raise ModelFailed(str(e)) from e
+                if attempt == 5 or isinstance(e, httpx.ReadTimeout):  # no answer in time: asking again won't help
                     raise ModelUnavailable(str(e)) from e
                 await asyncio.sleep(5)  # the model may still be loading
                 continue
+            if r.status_code == 500 and "failed to load" in r.text:
+                raise ModelFailed(r.text[:300])
             if r.status_code == 503 and attempt < 5:
                 await asyncio.sleep(5)
                 continue

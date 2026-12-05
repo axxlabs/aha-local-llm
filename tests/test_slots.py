@@ -149,3 +149,54 @@ async def test_each_model_s_context_is_its_preset_s_capped_by_the_config():
     assert await llm.context_tokens(131072) == 131072  # never more than the agent is set for
     llm.model = "plain"
     assert await llm.context_tokens(131072) == 131072  # no size in the preset: the agent's
+
+
+async def test_a_model_that_failed_to_load_is_told_apart_from_a_server_that_is_down(monkeypatch):
+    """SPEC §3.3: the server's "failed to load" (its 500, or the preset's `failed` status after a lost answer) ends
+    the request at once, as ModelFailed; a server that doesn't answer is ModelUnavailable, retried while it
+    starts; an answer that never comes isn't asked again."""
+    import asyncio
+
+    import pytest
+
+    from sha_local.llm import ModelFailed, ModelUnavailable
+
+    monkeypatch.setattr(asyncio, "sleep", lambda s: _no_wait())
+    asked: list[str] = []
+    mode = {"chat": "failed", "status": {}}
+
+    def server(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "m", "status": mode["status"]}]})
+        if mode["chat"] == "failed":
+            return httpx.Response(500, json={"error": {"message": "model name=m failed to load"}})
+        if mode["chat"] == "down":
+            raise httpx.ConnectError("refused")
+        raise httpx.ReadTimeout("no answer")
+
+    llm = LLM("http://llm/v1", "m")
+    llm.slots = Slots(0, {})
+    llm.client = httpx.AsyncClient(transport=httpx.MockTransport(server))
+    with pytest.raises(ModelFailed):
+        await llm.chat([{"role": "user", "content": "hi"}])
+    assert asked.count("/v1/chat/completions") == 1
+    asked.clear()
+    mode["chat"] = "down"
+    with pytest.raises(ModelUnavailable) as e:
+        await llm.chat([{"role": "user", "content": "hi"}])
+    assert not isinstance(e.value, ModelFailed) and asked.count("/v1/chat/completions") == 6
+    asked.clear()
+    mode["chat"] = "timeout"
+    with pytest.raises(ModelUnavailable) as e:
+        await llm.chat([{"role": "user", "content": "hi"}])
+    assert not isinstance(e.value, ModelFailed) and asked.count("/v1/chat/completions") == 1
+    asked.clear()
+    mode["status"] = {"value": "unloaded", "failed": True, "exit_code": 137}  # its process was killed
+    with pytest.raises(ModelFailed):
+        await llm.chat([{"role": "user", "content": "hi"}])
+    assert asked.count("/v1/chat/completions") == 1
+
+
+async def _no_wait() -> None:
+    return None

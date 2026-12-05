@@ -19,7 +19,7 @@ from .accounts import TASK, Account, Accounts
 from .approvals import Approvals
 from .config import Config
 from .items import Image
-from .llm import Model, ModelUnavailable
+from .llm import Model, ModelFailed, ModelUnavailable
 from .policy import addresses
 from .tools import background, signins
 from .tools.registry import Registry, TaskState, ToolContext, redacted
@@ -586,6 +586,9 @@ class Agent:
                     with contextlib.suppress(Exception):
                         await self.send(account, "", run=TASK.get() or "")
                 raise
+            except ModelFailed as e:
+                log.error("model failed to load: %s", e)
+                answer, ended = messages.MODEL_FAILED, "model_failed"
             except ModelUnavailable as e:
                 log.error("model unavailable: %s", e)
                 answer, ended = messages.MODEL_DOWN, "model_down"

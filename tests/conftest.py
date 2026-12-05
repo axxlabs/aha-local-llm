@@ -94,6 +94,8 @@ class FakeLLM:
         self.requests.append({"messages": messages, "tools": tools})
         await asyncio.sleep(0)
         reply = self.script.pop(0) if self.script else Reply("(script ended)")
+        if isinstance(reply, Exception):  # the model server's failure
+            raise reply
         return reply
 
 

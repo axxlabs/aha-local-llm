@@ -64,7 +64,7 @@ class Server:
         return httpx.Response(206 if start else 200, content=stream())
 
 
-def make(tmp_path, server, fits=lambda m: True, vault=None):
+def make(tmp_path, server, vault=None):
     vault = vault or Vault(tmp_path / "data", os.urandom(32))
     (tmp_path / "models").mkdir(exist_ok=True)
     sent: list = []
@@ -72,7 +72,7 @@ def make(tmp_path, server, fits=lambda m: True, vault=None):
     async def notify():
         sent.append(d.status())
 
-    d = downloads.Downloads(vault, tmp_path / "data", tmp_path / "models", fits, notify, httpx.MockTransport(server))
+    d = downloads.Downloads(vault, tmp_path / "data", tmp_path / "models", notify, httpx.MockTransport(server))
     d.sent = sent
     return d
 
@@ -194,12 +194,15 @@ async def test_a_vision_file_already_here_is_kept(tmp_path, small):
     assert await d.start("qwen3.6-35b") is None and not d.running() and server.asked == []  # here already
 
 
-async def test_a_model_this_machine_cant_run_is_refused(tmp_path, small):
+async def test_any_model_may_be_downloaded_and_only_a_known_one(tmp_path, small):
+    """SPEC §3.2: how a model suits the machine is a label, never a refusal: one that probably won't fit is
+    downloaded all the same (and tried before it's used); only an unknown one is refused."""
     server = Server()
-    d = make(tmp_path, server, fits=lambda m: m != "qwen3.8-27b")
-    assert await d.start("qwen3.8-27b") == "wont_fit"
-    assert await d.start("nope") == "bad_model"
-    assert server.asked == [] and d.status() is None
+    d = make(tmp_path, server)
+    assert await d.start("nope") == "bad_model" and server.asked == [] and d.status() is None
+    assert await d.start("qwen3.8-27b") is None
+    await finish(d)
+    assert models.files_ready(tmp_path / "models", "qwen3.8-27b")
 
 
 async def test_a_failing_host_is_tried_again_then_fails(tmp_path, small):

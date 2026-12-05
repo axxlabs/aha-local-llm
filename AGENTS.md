@@ -80,7 +80,8 @@ Ask the user, don't guess:
 Steps:
 1. **Check the machine.** `uv run sha preflight` from the release folder. Its `model` line names the model for
    this card and RAM (16 GB card and 16 GB RAM, 12 GB and 16 GB, or 8 GB and 16 GB); `sha init` picks the same.
-   The 8 GB one isn't measured yet: say so. Every line must be `ok`; each `FAIL` says what to install. Installing packages or generating the GPU's CDI spec needs `sudo`: show the person the
+   The 8 GB one isn't measured yet: say so. No line may be `FAIL`; each says what to install. A `warn` about the
+   card or the RAM means the model may be slow or not load: it's tried before it's used and falls back. Installing packages or generating the GPU's CDI spec needs `sudo`: show the person the
    command and let them run it.
 2. **Make the `sha` user.** Show the person this command, from the release folder:
    `sudo deploy/setup-sha-user.sh`, with `--share <folder>` if the models are kept in a folder of theirs (sha

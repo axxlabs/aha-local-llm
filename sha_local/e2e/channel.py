@@ -556,21 +556,39 @@ class Channel:
         await self.history_changed(r.account)
 
     async def _model(self, r: Request) -> None:
-        """Settings → Model (SPEC §3.2): one choice for the household; the new model loads at once."""
+        """Settings → Model (SPEC §3.2): one choice for the household. A new one is tried first ("Trying…" on every
+        device, with Cancel) and becomes the household's only once it loaded."""
         if self.models is None:
             await r.reply({"t": "error", "code": "unknown_type"})
             return
-        setting = r.msg.get("t") == "model_set"
-        if setting:
+        t = r.msg.get("t")
+        if t == "model_set_cancel":
+            await self.models.cancel()  # the trial sends the listing when it ends
+            return
+        if t == "model_set":
             model = clean_text(r.msg.get("model"), 64) or ""
-            if not await self.models.set(model):
+            if not await self.models.choosable(model):
                 await r.reply({"t": "error", "code": "bad_model"})
                 return
-            r.account.audit({"model_set": model, "via": "settings"})
+            if model != self.models.current and not self.models.trying:
+                self._spawn(self.try_model(r.account, model))
+                await asyncio.sleep(0)  # the trial starts: the listing says "Trying…"
+                await self.to_household(await self.models.listing())
+                return
+        listing = await self.models.listing()
+        await (self.to_household(listing) if t == "model_set" else r.reply(listing))
+
+    async def try_model(self, account, model: str) -> str:
+        """Load the model on trial; the household hears how it went (SPEC §3.2 "Trying a model")."""
+        outcome = await self.models.trial(model)
+        if outcome == "loaded":
+            if account is not None:
+                account.audit({"model_set": model, "via": "settings"})
             if self.agent is not None:
                 self._spawn(self.agent.warm())
-        listing = await self.models.listing()
-        await (self.to_household(listing) if setting else r.reply(listing))
+        if outcome != "busy":
+            await self.to_household(await self.models.listing())
+        return outcome
 
     async def _model_download(self, r: Request) -> None:
         """Settings → Model → Download (SPEC §3.2): anyone in the household may start one; one at a time. Its
@@ -713,7 +731,7 @@ class Channel:
         )
 
     async def _connect(self, r: Request) -> None:
-        """Settings → Connections → Connect (SPEC §3.4 "Connecting"): a Google sign-in for this person's own
+        """Settings → Connections → Add (SPEC §3.4 "Connecting"): a Google sign-in for this person's own
         account. The app gets the sign-in link, then the address; never a token. Errors: `{"t": "connect",
         "error": code}` (tools/google_connect.py)."""
         try:
@@ -931,6 +949,7 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "history_clear": Channel._history_clear,
     "model_request": Channel._model,
     "model_set": Channel._model,
+    "model_set_cancel": Channel._model,
     "model_download": Channel._model_download,
     "model_download_cancel": Channel._model_download,
     "trace_request": Channel._trace,

@@ -11,6 +11,8 @@ hashes and sizes, and what each needs of the machine are here too: `sha models d
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hashlib
 import logging
 import time
@@ -85,13 +87,19 @@ def fits(model: str, vram: int, ram: int) -> tuple[bool, bool]:
     return vram >= (need.vram - 1) * 1024, ram >= need.ram - 2
 
 
-def allowed(model: str, vram: int, ram: int, device: str, household: str) -> bool:
-    """Whether this machine runs the model (SPEC §3.2): the household's own always; another when the RAM is big
-    enough and the card too (on the CPU, the RAM alone). `vram` in MiB, `ram` in GiB."""
-    if model == household:
-        return True
+SYSTEM_GIB = 4  # RAM the system, the browser and the agent keep (SPEC §3.2)
+FIT_LABELS = ("fits", "slow", "wont_fit")  # the app says: -, "May be slow on this computer", "Probably won't fit"
+
+
+def fit(model: str, vram: int, ram: int, device: str) -> str:
+    """How the model suits this machine (SPEC §3.2), a label only: any model may be downloaded and tried, and one
+    that doesn't load falls back. `wont_fit`: too little RAM, or its files outgrow card and RAM together; `slow`:
+    a smaller card than it needs, or the CPU. `vram` in MiB, `ram` in GiB."""
     card_ok, ram_ok = fits(model, vram, ram)
-    return ram_ok and (card_ok or device == "cpu")
+    room = (vram / 1024 if device != "cpu" else 0) + ram - SYSTEM_GIB
+    if not ram_ok or model_size(model) / 1024**3 > room:
+        return "wont_fit"
+    return "fits" if card_ok and device != "cpu" else "slow"
 
 
 def model_size(model: str) -> int:
@@ -166,6 +174,8 @@ MODELS: dict[str, Model] = {
 
 
 LISTED_FOR = 5  # seconds a /models answer is reused: progress goes out every second, the listing with it
+LOAD_TIMEOUT = 240  # seconds a model may take to load, by the model server's own status, before it counts as failed
+LOAD_POLL = 2
 
 
 class ModelChoice:
@@ -188,6 +198,9 @@ class ModelChoice:
         self.device = device
         self.downloads = None  # downloads.Downloads, set by the service
         self._listed: tuple[float, set[str]] = (0.0, set())
+        self.trying: str | None = None  # the model being loaded on trial
+        self.notice: dict | None = None  # the last trial that failed: {"model", "back"}, until the next one
+        self._trial: asyncio.Task | None = None
         saved = vault.read_json(self.path, None) if self.path.exists() else None
         chosen = saved.get("model") if isinstance(saved, dict) else None
         chosen = RENAMED.get(chosen, chosen) if isinstance(chosen, str) else None
@@ -196,6 +209,10 @@ class ModelChoice:
     @property
     def current(self) -> str:
         return self.llm.model
+
+    @property
+    def base(self) -> str:
+        return self.llm.url.removesuffix("/v1")
 
     async def available(self, fresh: bool = True) -> set[str]:
         """The models the model server lists (it lists the presets of models.ini)."""
@@ -210,10 +227,10 @@ class ModelChoice:
         self._listed = (time.monotonic(), listed)
         return listed
 
-    def fits(self, model: str) -> bool:
+    def fit(self, model: str) -> str:
         if self.machine is None:
-            return True
-        return allowed(model, *self.machine, self.device, self.default)
+            return "fits"
+        return fit(model, *self.machine, self.device)
 
     def files_here(self, model: str) -> bool:
         return self.models_dir is None or files_ready(self.models_dir, model)
@@ -227,22 +244,123 @@ class ModelChoice:
                 "note": m.note,
                 "ready": k in listed and self.files_here(k),
                 "size": model_size(k),
-                "fits": self.fits(k),
+                "fits": True,  # older apps show Download only when true: any model may be tried
+                "fit": self.fit(k),
             }
             for k, m in MODELS.items()
         ]
         out = {"t": "model", "current": self.current, "choices": choices}
         if self.downloads is not None and (state := self.downloads.status()):
             out["download"] = state
+        if self.trying:
+            out["load"] = {"model": self.trying, "state": "loading"}
+        elif self.notice:
+            out["load"] = {**self.notice, "state": "failed"}
         return out
 
-    async def set(self, model: str) -> bool:
-        if model not in MODELS or model not in await self.available() or not self.files_here(model):
+    async def choosable(self, model: str) -> bool:
+        return model in MODELS and model in await self.available() and self.files_here(model)
+
+    async def trial(self, model: str) -> str:
+        """Load the model, and make it the household's only once it loaded (SPEC §3.2 "Trying a model"): `loaded`,
+        or `failed`/`timeout` (back on the model before), `cancelled`, or `busy` while another is tried."""
+        if self._trial is not None:
+            return "busy"
+        self.trying, self.notice = model, None
+        self._trial = asyncio.create_task(self._try(model))
+        try:
+            await asyncio.wait([self._trial])
+            return self._trial.result()
+        finally:
+            self._trial, self.trying = None, None
+
+    async def cancel(self) -> bool:
+        """Stop the trial: the model before stays."""
+        if self._trial is None:
             return False
-        if model != self.llm.model:
-            self.llm.model = model
-            if hasattr(self.llm, "forget_slots"):
-                self.llm.forget_slots()
-            self.vault.write_json(self.path, {"model": model})
-            log.info("model set to %s", model)
+        self._trial.cancel()
         return True
+
+    async def _try(self, model: str) -> str:
+        previous = self.llm.model
+        try:
+            async with self.llm.lock:  # no request swaps the model meanwhile
+                try:
+                    failed = await self.load(model)
+                except asyncio.CancelledError:
+                    await self._back(model, previous)
+                    log.info("trying %s cancelled; back on %s", model, previous)
+                    return "cancelled"
+                if failed:
+                    await self._back(model, previous)
+                    self.notice = {"model": model, "back": previous}
+                    log.warning("model %s didn't load (%s); back on %s", model, failed, previous)
+                    return failed
+                self._use(model)
+                return "loaded"
+        except asyncio.CancelledError:  # still waiting for a task to end
+            return "cancelled"
+
+    def _use(self, model: str, save: bool = True) -> None:
+        if model != self.llm.model and hasattr(self.llm, "forget_slots"):
+            self.llm.forget_slots()
+        self.llm.model = model
+        if save:
+            self.vault.write_json(self.path, {"model": model})
+        log.info("model set to %s", model)
+
+    async def status(self, model: str) -> dict | None:
+        """The model server's status of one preset: `value` (loading, loaded, unloaded), `failed`, `exit_code`."""
+        r = await self.llm.client.get(f"{self.llm.url}/models", timeout=10)
+        for m in r.json().get("data", []):
+            if isinstance(m, dict) and m.get("id") == model:
+                st = m.get("status")
+                return st if isinstance(st, dict) else None
+        return None
+
+    async def load(self, model: str) -> str | None:
+        """Ask the model server to load the model and wait for it, by its status (not a chat request): None once
+        loaded, `failed` when its process ended or the server doesn't know it, `timeout` after LOAD_TIMEOUT."""
+        deadline = time.monotonic() + LOAD_TIMEOUT
+        asked = False
+        while time.monotonic() < deadline:
+            try:
+                if not asked:
+                    r = await self.llm.client.post(f"{self.base}/models/load", json={"model": model}, timeout=30)
+                    if r.status_code == 404:
+                        return "failed"
+                    asked = r.status_code < 300 or "already running" in r.text
+                if asked:
+                    st = await self.status(model)
+                    if st is None:
+                        return "failed"
+                    if st.get("value") in ("loaded", "sleeping"):
+                        return None
+                    if st.get("failed") or st.get("value") == "unloaded":
+                        return "failed"
+            except (httpx.HTTPError, ValueError, AttributeError):
+                pass  # the server may be restarting: ask again until the deadline
+            await asyncio.sleep(LOAD_POLL)
+        return "timeout"
+
+    async def _back(self, model: str, previous: str) -> None:
+        """Stop the model tried (a load still going is killed) and load the one before again."""
+        for path, name in (("unload", model), ("load", previous)):
+            with contextlib.suppress(httpx.HTTPError):
+                await self.llm.client.post(f"{self.base}/models/{path}", json={"model": name}, timeout=30)
+
+    async def start(self) -> None:
+        """At start: a choice saved by an older sha (one that couldn't load here was saved all the same) is tried
+        once; if it doesn't load, the household is back on the default and the choice is forgotten, so no loop."""
+        chosen = self.llm.model
+        if chosen == self.default:
+            return
+        async with self.llm.lock:
+            failed = await self.load(chosen)
+            if not failed:
+                return
+            await self._back(chosen, self.default)
+            self._use(self.default, save=False)
+            self.path.unlink(missing_ok=True)
+            self.notice = {"model": chosen, "back": self.default}
+            log.warning("saved model %s didn't load (%s); back on %s", chosen, failed, self.default)

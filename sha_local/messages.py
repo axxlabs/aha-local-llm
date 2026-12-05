@@ -7,6 +7,14 @@ import re
 STOPPED = "Stopped."
 NOTHING_TO_STOP = "Nothing is running."
 MODEL_DOWN = "My language model isn't running right now, so I can't answer. Try again in a minute."
+MODEL_FAILED = "My language model couldn't load on this computer. Choose another in Settings → Model."
+
+
+def load_failed(model: str, back: str) -> str:
+    """A model tried from Settings → Model didn't load (SPEC §3.2); the app says the same in its own words."""
+    return f"{model} couldn't load on this computer. Back on {back}."
+
+
 FAILED = "Something went wrong while working on that, sorry. I've noted the error on the computer."
 RESTARTING = (
     "sha is restarting on your computer, so anything I was working on has stopped. Give it a minute, then ask again."

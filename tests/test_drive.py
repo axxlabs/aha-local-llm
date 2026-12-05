@@ -277,7 +277,7 @@ async def test_reading_a_pdf_a_doc_and_a_sheet(fake, two, config):
 async def test_without_the_drive_permission_it_says_to_connect_again(fake, two, config):
     fake.scoped = False
     found = await drive.drive_search({"query": "x"}, ctx_for(two[0], config))
-    assert found.error and "Connections → Connect" in found.text and "allow Drive" in found.text
+    assert found.error and "Connections → Add" in found.text and "allow Drive" in found.text
 
 
 async def test_creating_a_doc_is_a_card_and_saves_what_it_held(fake, two, config):

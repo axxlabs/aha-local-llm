@@ -226,12 +226,22 @@ def test_units_render_with_sandboxing(tmp_path, monkeypatch):
     assert f"Volume={tmp_path / 'models'}:/models:ro" in llm
     for text in units.values():
         assert not re.search(r"@[A-Z_]+@", text)
+    # Memory: the model goes first under pressure, is held to the RAM less a few GB, and a killed model process
+    # leaves the server up, so the agent can go back to the model before (§3.2 "Trying a model").
+    assert "PodmanArgs=--oom-score-adj=900" in llm and "OOMScoreAdjust=900" in llm and "OOMPolicy=continue" in llm
+    assert "MemoryHigh=121G" in llm and "MemoryMax=122G" in llm and "MemorySwapMax=2G" in llm
+    assert "Restart=on-failure" in llm
+    monkeypatch.setattr(cli, "machine", lambda: (8188, 15))
+    small = cli.render_units(config)["sha-llm.container"]
+    assert "MemoryHigh=11G" in small and "MemoryMax=12G" in small
+    monkeypatch.setattr(cli, "machine", lambda: (0, 0))  # RAM unknown: no limit
+    assert "MemoryMax=infinity" in cli.render_units(config)["sha-llm.container"]
 
 
-def test_every_model_has_a_preset_and_files_and_the_presets_this_machine_runs(tmp_path, monkeypatch):
-    """SPEC §3.2: MODELS, MODEL_FILES and deploy/models.ini name the same models; the server is given every preset
-    this machine runs, files here or not (it loads one once its files are, so a download needs no restart): the
-    household's and those for its card and RAM, never one for a bigger card."""
+def test_every_model_has_a_preset_and_files_and_the_server_gets_every_preset(tmp_path, monkeypatch):
+    """SPEC §3.2: MODELS, MODEL_FILES and deploy/models.ini name the same models; the server is given every preset,
+    files here or not (it loads one once its files are, so a download needs no restart), whatever the machine: a
+    model too big is labelled, tried, and falls back, never left out."""
     import configparser
     import dataclasses
 
@@ -263,17 +273,12 @@ def test_every_model_has_a_preset_and_files_and_the_presets_this_machine_runs(tm
         for f in cli.model_files(config, model):
             f.write_text("x")
     assert cli.render_models_ini(config) == big  # files don't change it
-    machine.update(vram=12282, ram=15)  # a 12 GB card and 16 GB: not the 27B, though the household's 35B runs
-    mid = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb"))
-    assert "[qwen3.6-35b]" in mid and "[qwen3.8-27b]" not in mid
-    assert "[qwen3.6-35b-8gb]\nload-on-startup = true" in mid
-    machine.update(vram=8188, ram=15)
-    small = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb"))
-    assert "[qwen3.6-35b-8gb]" in small and "[qwen3.6-35b]" not in small and "[qwen3.8-27b]" not in small
-    assert "c = 65536" in small and "cache-ram = 1024" in small and "; The same model at 3 bits" in small  # comment
-    machine.update(vram=0, ram=64)  # on the CPU: by RAM
-    cpu = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb", models_device="cpu"))
-    assert "[qwen3.6-35b]" in cpu and "[qwen3.8-27b]" in cpu
+    for vram, ram, device in ((12282, 15, "gpu"), (4096, 8, "gpu"), (0, 64, "cpu")):  # any machine: every preset
+        machine.update(vram=vram, ram=ram)
+        small = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb", models_device=device))
+        assert all(x in small for x in order) and small.count("load-on-startup = true") == 1
+        assert "[qwen3.6-35b-8gb]\nload-on-startup = true" in small
+        assert "c = 65536" in small and "cache-ram = 1024" in small and "; The same model at 3 bits" in small
     assert set(models.MODEL_NEEDS) == set(MODELS) and tuple(MODELS) == models.TIERS  # best first, as the app lists
     assert cli.MODEL_FILES is models.MODEL_FILES and cli.file_ok is models.file_ok  # one copy, shared
 

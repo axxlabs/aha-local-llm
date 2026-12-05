@@ -81,18 +81,22 @@ def test_preflight_and_doctor_print_the_exposure_warnings(tmp_path, monkeypatch,
 
     from sha_local import cli
 
-    monkeypatch.setattr(cli, "preflight_checks", lambda models, model: [("podman", True, "")])
+    monkeypatch.setattr(
+        cli, "preflight_checks", lambda models, model, device: [("podman", True, "", True), ("RAM", False, "x", False)]
+    )
     monkeypatch.setattr(cli, "exposure_warnings", lambda data: [("hibernation is possible", "disable it")])
     monkeypatch.setattr(cli.subprocess, "run", lambda *a, **kw: type("R", (), {"returncode": 0})())
 
     class Args:
         models = str(tmp_path)
         model = None
+        device = "gpu"
 
     with pytest.raises(SystemExit) as e:
         cli.cmd_preflight(Args())
-    assert e.value.code == 0
-    assert "warn hibernation is possible\n     disable it" in capsys.readouterr().out
+    assert e.value.code == 0  # a warning about the model's size doesn't fail it
+    out = capsys.readouterr().out
+    assert "warn hibernation is possible\n     disable it" in out and "warn RAM\n     x" in out
 
 
 # ---- sha stopped: a socket file left behind, or none, is "stopped", never a traceback
@@ -109,6 +113,7 @@ ADMIN_COMMANDS = [
     ["memory", "list", "Ana"],
     ["export", "Ana"],
     ["delete", "Ana", "--yes"],
+    ["models", "use", "qwen3.8-27b"],
 ]
 
 

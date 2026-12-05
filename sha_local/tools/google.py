@@ -58,7 +58,7 @@ TRANSPORT: httpx.AsyncBaseTransport | None = None  # tests put a fake Google her
 
 NOT_GRANTED = (
     "This person connected Google without letting sha {what}, so this can't be done. Say so in plain words: to "
-    "allow it, they connect again in the app (Settings → Connections → Connect) with {service} ticked, and tick "
+    "allow it, they connect again in the app (Settings → Connections → Add) with {service} ticked, and tick "
     "that box on Google's page. Don't suggest any other way."
 )
 
@@ -74,7 +74,7 @@ def unavailable(account, scope: str) -> str:
 
 NOT_CONNECTED = (
     "Email isn't connected for this person yet. Explain it in plain words: they connect it in the app (Settings → "
-    "Connections → Connect) and sign in with Google. Once per household first, whoever set up sha on the computer "
+    "Connections → Add) and sign in with Google. Once per household first, whoever set up sha on the computer "
     "sets up a free Google Cloud app there (about 15 minutes; the steps are in `sha mail --help` and the Email "
     "section of the README at https://github.com/axxlabs/sha-local-llm#email-gmail). Their mail stays between "
     "Google and this computer. Don't suggest any other way to connect."

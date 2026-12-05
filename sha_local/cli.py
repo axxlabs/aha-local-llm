@@ -25,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .config import DEFAULT_TOML, HOME_CONFIG, HOME_DATA, Config, host_language, language_tag, settings_toml
-from .models import MODEL_FILES, MODEL_NEEDS, TIERS, allowed, file_ok, fits
+from .models import MODEL_FILES, MODEL_NEEDS, TIERS, file_ok, fit, fits
 from .update import ROOT_HELPER
 
 REPO = Path(__file__).resolve().parents[1]
@@ -346,6 +346,9 @@ UPDATES = {  # `sha init --updates` (SPEC §3.9): what the daily timer does on a
 }
 
 
+FIT_WORDS = {"slow": "may be slow on this computer", "wont_fit": "probably won't fit this computer"}
+
+
 def cmd_init(a) -> None:
     if HOME_CONFIG.exists() and not a.force:
         die(f"{HOME_CONFIG} already exists (use --force to replace it).")
@@ -374,6 +377,8 @@ def cmd_init(a) -> None:
     start(HOME_DATA)  # born at today's storage version (SPEC §3.8.3)
     HOME_DATA.chmod(0o700)
     print(f"Wrote {HOME_CONFIG} (model {model}).")
+    if (label := fit(model, *machine(), a.device)) != "fits":
+        print(f"warn {model}: {FIT_WORDS[label]}; if it doesn't load, choose another in the app's Settings → Model")
     ensure_data_key()
     print("Next: `sha install`.")
 
@@ -406,6 +411,7 @@ def render_units(config: Config) -> dict[str, str]:
         "@BUILD@": BUILD,
         "@VRAM@": str(vram),
         "@RAM@": str(ram),
+        **memory_limits(ram),
         "@RELEASE@": "" if RELEASE_NUMBER is None else str(RELEASE_NUMBER),
     }
     out = {}
@@ -417,33 +423,27 @@ def render_units(config: Config) -> dict[str, str]:
     return out
 
 
+RAM_KEPT = (4, 3)  # GiB the model server leaves the rest of the computer: from MemoryHigh, from MemoryMax
+
+
+def memory_limits(ram: int) -> dict[str, str]:
+    """The model server's memory limits (SPEC §3.6), from the RAM (GiB): it slows down, then is stopped, before it
+    takes what the system, the browser and the agent need. Unknown or small RAM: no limit."""
+    if ram < 8:
+        return {"@MEMORY_HIGH@": "infinity", "@MEMORY_MAX@": "infinity"}
+    return {"@MEMORY_HIGH@": f"{ram - RAM_KEPT[0]}G", "@MEMORY_MAX@": f"{ram - RAM_KEPT[1]}G"}
+
+
 def render_models_ini(config: Config) -> str:
-    """deploy/models.ini with the presets this machine runs, whether their files are here yet or not (SPEC §3.2):
-    the model server lists them all and loads one once its files are here, so a model downloaded from the app needs
-    no restart. The app offers one when the server lists it and its files are checked."""
-    blocks: list[list[str]] = [[]]
-    for line in (DEPLOY / "models.ini").read_text().splitlines():
-        if re.match(r"\[.+\]\s*$", line):
-            comments: list[str] = []  # the ";" lines just above a section belong to it
-            while blocks[-1] and blocks[-1][-1].startswith(";"):
-                comments.insert(0, blocks[-1].pop())
-            blocks.append(comments)
-        blocks[-1].append(line)
-
-    def name(block: list[str]) -> str:
-        return next((x for x in block if x.startswith("[")), "[*]").strip()[1:-1]
-
-    # The household's preset and those this machine's card and RAM allow (on the CPU, its RAM), never one for a
-    # bigger machine (models.allowed). The household's loads on start.
-    vram, ram = machine()
-
-    def here(block: list[str]) -> bool:
-        return name(block) == "*" or allowed(name(block), vram, ram, config.models_device, config.llm_model)
-
-    for b in blocks:
-        if name(b) == config.llm_model:
-            b.insert(b.index(f"[{name(b)}]") + 1, "load-on-startup = true")
-    return "\n".join("\n".join(b) for b in blocks if here(b)).rstrip("\n") + "\n"
+    """deploy/models.ini with every preset, whether their files are here yet or not (SPEC §3.2): the model server
+    lists them all and loads one once its files are here, so a model downloaded from the app needs no restart. Any
+    may be tried: one that doesn't load falls back. The household's loads on start."""
+    ours = f"[{config.llm_model}]"
+    lines = [
+        x + ("\nload-on-startup = true" if x.strip() == ours else "")
+        for x in (DEPLOY / "models.ini").read_text().splitlines()
+    ]
+    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def render_browser_config(config: Config) -> str:
@@ -898,11 +898,13 @@ def usable_by_all(path: str) -> bool:
         return False
 
 
-def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, bool, str]]:
-    """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix. Without
-    a model, the best one the machine runs."""
-    out: list[tuple[str, bool, str]] = []
-    out.append(("systemd-creds", bool(shutil.which("systemd-creds")), "a Linux with systemd 255 or later"))
+def preflight_checks(models: Path, model: str | None = None, device: str = "gpu") -> list[tuple[str, bool, str, bool]]:
+    """What the machine needs before sha is installed (SPEC §3.9 `sha preflight`): label, ok, how to fix, and
+    whether it blocks. Without a model, the best one the machine runs; the card's and the RAM's size only warn (any
+    model may be tried, and one that doesn't load falls back), but below the smallest model only a named one goes
+    on. No NVIDIA card blocks, unless the model runs on the CPU."""
+    out: list[tuple[str, bool, str, bool]] = []
+    out.append(("systemd-creds", bool(shutil.which("systemd-creds")), "a Linux with systemd 255 or later", True))
     rootless = (
         subprocess.run(["podman", "info", "--format", "{{.Host.Security.Rootless}}"], capture_output=True, text=True)
         if shutil.which("podman")
@@ -913,41 +915,63 @@ def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, 
             "rootless Podman",
             bool(rootless and rootless.stdout.strip() == "true"),
             "sudo dnf install podman  (Debian/Ubuntu: sudo apt install podman)",
+            True,
         )
     )
     vram, ram = machine()
     picked = model or pick_model(vram, ram)
-    smallest = MODEL_NEEDS[TIERS[-1]]
+    smallest = TIERS[-1]
     out.append(
         (
             f"model {picked}" if picked else "a model that fits",
             picked is not None,
-            f"at least an NVIDIA GPU with {smallest.vram} GB and {smallest.ram} GB of RAM",
+            f"at least an NVIDIA GPU with {MODEL_NEEDS[smallest].vram} GB and {MODEL_NEEDS[smallest].ram} GB of RAM; "
+            f"to try anyway: --model {smallest}",
+            True,
         )
     )
-    model = picked or TIERS[-1]
+    model = picked or smallest
     need = MODEL_NEEDS[model]
     card_ok, ram_ok = fits(model, vram, ram)
+    if device == "gpu":
+        out.append(
+            (
+                "NVIDIA GPU",
+                vram > 0,
+                "an NVIDIA GPU and its driver (nvidia-smi); or --device cpu, much slower",
+                True,
+            )
+        )
+        if vram > 0:
+            out.append(
+                (
+                    f"NVIDIA GPU with {need.vram} GB, found {round(vram / 1024)} GB",
+                    card_ok,
+                    f"{model} may be slow or not load on this card; it falls back if it doesn't",
+                    False,
+                )
+            )
+        cdi = (
+            subprocess.run(["nvidia-ctk", "cdi", "list"], capture_output=True, text=True)
+            if shutil.which("nvidia-ctk")
+            else None
+        )
+        out.append(
+            (
+                "GPU for containers (CDI)",
+                bool(cdi and "nvidia.com/gpu=all" in cdi.stdout),
+                "install the NVIDIA Container Toolkit, then sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
+                True,
+            )
+        )
     out.append(
         (
-            f"NVIDIA GPU with {need.vram} GB, found {round(vram / 1024)} GB",
-            card_ok,
-            f"an NVIDIA GPU with {need.vram} GB of memory and its driver (nvidia-smi)",
+            f"{need.ram} GB of RAM, found {ram} GB",
+            ram_ok,
+            f"{model} may be slow or not load with this RAM; it falls back if it doesn't",
+            False,
         )
     )
-    cdi = (
-        subprocess.run(["nvidia-ctk", "cdi", "list"], capture_output=True, text=True)
-        if shutil.which("nvidia-ctk")
-        else None
-    )
-    out.append(
-        (
-            "GPU for containers (CDI)",
-            bool(cdi and "nvidia.com/gpu=all" in cdi.stdout),
-            "install the NVIDIA Container Toolkit, then sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml",
-        )
-    )
-    out.append((f"{need.ram} GB of RAM, found {ram} GB", ram_ok, f"a computer with {need.ram} GB of RAM"))
     where = existing(models)
     free = shutil.disk_usage(where).free // 1024**3
     out.append(
@@ -955,6 +979,7 @@ def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, 
             f"{need.disk} GB free for the models in {where}, found {free} GB",
             free >= need.disk,
             "free some space, or --models",
+            True,
         )
     )
     uv = shutil.which("uv")
@@ -965,6 +990,7 @@ def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, 
             bool(uv) and usable_by_all(uv),
             f"found {uv or 'none'}; Fedora: sudo dnf install uv, elsewhere UV_INSTALL_DIR=/usr/local/bin with the "
             "installer from https://docs.astral.sh/uv/",
+            True,
         )
     )
     for tool, fix in (
@@ -973,19 +999,19 @@ def preflight_checks(models: Path, model: str | None = None) -> list[tuple[str, 
         ("git", "sudo dnf install git"),
         ("curl", "sudo dnf install curl"),
     ):
-        out.append((tool, bool(shutil.which(tool)), fix))
+        out.append((tool, bool(shutil.which(tool)), fix, True))
     return out
 
 
 def cmd_preflight(a) -> None:
-    checks = preflight_checks(Path(a.models).expanduser(), a.model)
-    for label, ok, fix in checks:
-        print(f"{'ok  ' if ok else 'FAIL'} {label}" + (f"\n     {fix}" if not ok else ""))
+    checks = preflight_checks(Path(a.models).expanduser(), a.model, getattr(a, "device", "gpu"))
+    for label, ok, fix, hard in checks:
+        print(f"{'ok  ' if ok else 'FAIL' if hard else 'warn'} {label}" + (f"\n     {fix}" if not ok else ""))
     tpm = subprocess.run(["systemd-analyze", "has-tpm2", "-q"], capture_output=True).returncode == 0
     hint = "" if tpm else "\n     without one, the data key is sealed to the disk only"
     print(f"{'ok  ' if tpm else 'warn'} TPM{hint}")
     print_warnings(exposure_warnings(HOME_DATA))
-    raise SystemExit(0 if all(ok for _, ok, _ in checks) else 1)
+    raise SystemExit(0 if all(ok or not hard for _, ok, _, hard in checks) else 1)
 
 
 def cmd_doctor(a) -> None:
@@ -1063,6 +1089,14 @@ def cmd_models(a) -> None:
 
     from . import downloads
 
+    if a.action == "use":
+        if not a.model:
+            die("Name the model: sha models use <model>")
+        reply = admin({"cmd": "model_set", "model": a.model}, timeout=LOAD_WAIT)
+        if not reply.get("ok"):
+            die(reply.get("error", "failed"))
+        print(reply["message"])
+        return
     config = Config.load(HOME_CONFIG)
     model = a.model or config.llm_model
     config.models_dir.mkdir(parents=True, exist_ok=True)
@@ -1098,6 +1132,9 @@ def cmd_models(a) -> None:
         )
     if not MODELS_INI.exists() or MODELS_INI.read_text() != render_models_ini(config):
         print("Then `sha install` and `sha restart`: the model server offers it after that.")
+
+
+LOAD_WAIT = 900  # seconds `sha models use` waits: a task ending first, then the load
 
 
 def cmd_run(a) -> None:
@@ -1182,6 +1219,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument(
         "--model", choices=list(MODEL_FILES), help="the model it will run (default: the best this machine runs)"
     )
+    s.add_argument("--device", choices=["gpu", "cpu"], default="gpu", help="where the model will run")
     s.set_defaults(fn=cmd_preflight)
     s = sub.add_parser("update", help="install the newest release (release installs)")
     s.add_argument("--check", action="store_true", help="only say whether a newer release exists")
@@ -1202,7 +1240,7 @@ def main(argv: list[str] | None = None) -> None:
      calendar.calendarlist.readonly and drive.
   4. Clients: create an OAuth client of type "Desktop app" and download its JSON.
   5. sha mail setup --client <that file>
-Then each person: Settings → Connections → Connect in the app, or sha mail connect <person> here.""",
+Then each person: Settings → Connections → Add in the app, or sha mail connect <person> here.""",
     )
     s.add_argument("action", choices=["setup", "connect", "disconnect", "status"])
     s.add_argument("account", nargs="?", help="the person (for connect and disconnect)")
@@ -1225,7 +1263,7 @@ Then each person: Settings → Connections → Connect in the app, or sha mail c
     s.add_argument("--force", action="store_true", help="replace a working key")
     s.set_defaults(fn=cmd_restore)
     s = sub.add_parser("models", help="download a model's files (the default model's, unless one is named)")
-    s.add_argument("action", choices=["download"])
+    s.add_argument("action", choices=["download", "use"], help="use: try the model and switch to it once it loads")
     s.add_argument("model", nargs="?", help="e.g. qwen3.6-35b")
     s.set_defaults(fn=cmd_models)
     sub.add_parser("run", help="run the agent (used inside its container)").set_defaults(fn=cmd_run)
