@@ -9,6 +9,7 @@ agent through its Unix socket in the data folder. `sha run` is the agent itself 
 from __future__ import annotations
 
 import argparse
+import difflib
 import fcntl
 import getpass
 import hashlib
@@ -58,13 +59,21 @@ def die(message: str) -> None:
     raise SystemExit(1)
 
 
+STOPPED = "sha is stopped. Start: sha start"
+
+
+class NotRunning(Exception):
+    """Nothing answers on the agent's socket: sha is stopped (a socket file can outlive its agent)."""
+
+
 def admin(request: dict, timeout: float = 30) -> dict:
-    path = HOME_DATA / "agent.sock"
-    if not path.exists():
-        die("sha isn't running (no agent socket). Start it with `sha start`.")
+    """The one place that decides whether sha runs: NotRunning when nothing listens on the socket."""
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(timeout)
-        s.connect(str(path))
+        try:
+            s.connect(str(HOME_DATA / "agent.sock"))
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise NotRunning from None
         s.sendall((json.dumps(request) + "\n").encode())
         buf = b""
         while not buf.endswith(b"\n"):
@@ -452,8 +461,11 @@ IDLE_SECONDS = 30  # quiet before a deploy restarts the agent (2026-12-04, the o
 def idle_now(quiet_seconds: int) -> bool:
     """Nobody's task is running, no topic is checking on its own, no card waits for anyone, and nothing happened
     for `quiet_seconds`. (2026-11-30: a restart cut a topic's check off two seconds before it reported: checks run
-    exactly when the household is idle, so idle alone isn't enough.)"""
-    st = admin({"cmd": "status"})
+    exactly when the household is idle, so idle alone isn't enough.) Stopped is idle."""
+    try:
+        st = admin({"cmd": "status"})
+    except NotRunning:
+        return True
     # An agent from before these fields: only whether a task runs is known.
     busy = st["running"] or st.get("checks", 0) or st.get("cards", 0)
     return not busy and st.get("idle", quiet_seconds) >= quiet_seconds
@@ -554,8 +566,13 @@ def install_update_timer() -> None:
 
 def cmd_uninstall(a) -> None:
     subprocess.run(["systemctl", "--user", "stop", *[f"{s}.service" for s in SERVICES]], check=False)
+    update_units = ["sha-update.timer", "sha-update.service"]
+    subprocess.run(["systemctl", "--user", "disable", "--now", *update_units], check=False)
     for unit in UNITS:
         (QUADLET_DIR / unit).unlink(missing_ok=True)
+    for unit in update_units:
+        (USER_UNITS / unit).unlink(missing_ok=True)
+        shutil.rmtree(USER_UNITS / f"{unit}.d", ignore_errors=True)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
     print(f"Removed the units. Your data stays in {HOME_DATA}.")
 
@@ -570,8 +587,11 @@ def cmd_status(a) -> None:
             ["systemctl", "--user", "is-active", f"{s}.service"], capture_output=True, text=True
         ).stdout.strip()
         print(f"{s:12} {state}")
-    if (HOME_DATA / "agent.sock").exists():
+    try:
         st = admin({"cmd": "status"})
+    except NotRunning:
+        print(f"\n{STOPPED}")
+    else:
         print(
             f"\ngateway  {st['gateway']}\ntunnel   {st['tunnel']}\naccounts {st['accounts']}"
             f"\ndevices  {st['devices']} ({st['online']} online)"
@@ -801,11 +821,11 @@ def services_healthy(seconds: int) -> bool:
         active = all(
             subprocess.run(["systemctl", "--user", "is-active", "-q", f"{s}.service"]).returncode == 0 for s in SERVICES
         )
-        if active and (HOME_DATA / "agent.sock").exists():
+        if active:
             try:
                 if admin({"cmd": "status"}, timeout=10)["tunnel"].startswith("connected"):
                     return True
-            except (OSError, SystemExit, ValueError, KeyError):
+            except (NotRunning, OSError, SystemExit, ValueError, KeyError):
                 pass
         time.sleep(10)
     return False
@@ -827,7 +847,7 @@ def cmd_update(a) -> None:
         update.run(
             check_only,
             healthy=services_healthy,
-            idle=lambda: not (HOME_DATA / "agent.sock").exists() or idle_now(IDLE_SECONDS),
+            idle=lambda: idle_now(IDLE_SECONDS),
             install_and_restart=install_release,
             stop=lambda: systemctl("stop"),
             data=HOME_DATA,
@@ -1017,8 +1037,11 @@ def cmd_doctor(a) -> None:
         " move, `sha restore` with your recovery code",
     )
     print_warnings(exposure_warnings(HOME_DATA))
-    if (HOME_DATA / "agent.sock").exists():
+    try:
         st = admin({"cmd": "status"})
+    except NotRunning:
+        print(f"--   {STOPPED}")
+    else:
         check(
             f"agent running, tunnel {st['tunnel']}",
             st["tunnel"].startswith("connected"),
@@ -1207,8 +1230,24 @@ Then each person: Settings → Connections → Connect in the app, or sha mail c
     s.set_defaults(fn=cmd_models)
     sub.add_parser("run", help="run the agent (used inside its container)").set_defaults(fn=cmd_run)
 
+    args = sys.argv[1:] if argv is None else argv
+    if args and not args[0].startswith("-") and args[0] not in sub.choices:
+        unknown_command(args[0], list(sub.choices), p.format_usage())
     a = p.parse_args(argv)
-    a.fn(a)
+    try:
+        a.fn(a)
+    except NotRunning:
+        die(STOPPED)
+
+
+SYNONYMS = {"remove": "uninstall"}  # words people try for a command that has another name
+
+
+def unknown_command(word: str, commands: list[str], usage: str) -> None:
+    close = difflib.get_close_matches(word, commands + list(SYNONYMS), n=1)
+    hint = f" Did you mean {SYNONYMS.get(close[0], close[0])}?" if close else ""
+    print(f"Unknown command: {word}.{hint}\n{usage}", end="", file=sys.stderr)
+    raise SystemExit(2)
 
 
 if __name__ == "__main__":

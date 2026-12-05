@@ -4,6 +4,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import socket
+import tempfile
+from pathlib import Path
+
+import pytest
+
 
 def test_install_when_idle_waits_for_a_topic_checking_on_its_own(monkeypatch):
     """2026-11-30: a restart cut a topic's check off two seconds before it reported."""
@@ -86,3 +93,124 @@ def test_preflight_and_doctor_print_the_exposure_warnings(tmp_path, monkeypatch,
         cli.cmd_preflight(Args())
     assert e.value.code == 0
     assert "warn hibernation is possible\n     disable it" in capsys.readouterr().out
+
+
+# ---- sha stopped: a socket file left behind, or none, is "stopped", never a traceback
+
+ADMIN_COMMANDS = [
+    ["status"],
+    ["pair", "Ana", "--no-qr"],
+    ["accounts"],
+    ["devices", "Ana"],
+    ["revoke", "Ana", "phone"],
+    ["rename", "Ana", "Ann"],
+    ["mail", "status"],
+    ["mail", "disconnect", "Ana"],
+    ["memory", "list", "Ana"],
+    ["export", "Ana"],
+    ["delete", "Ana", "--yes"],
+]
+
+
+@pytest.fixture(params=["stale socket", "no socket"])
+def stopped(request, monkeypatch):
+    from sha_local import cli
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as d:  # short: a Unix socket's path has a length limit
+        data = Path(d)
+        if request.param == "stale socket":
+            with socket.socket(socket.AF_UNIX) as s:
+                s.bind(str(data / "agent.sock"))  # closed without listening: what a killed agent leaves
+        monkeypatch.setattr(cli, "HOME_DATA", data)
+        monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: cli.subprocess.CompletedProcess(a, 3, "inactive"))
+        yield data
+
+
+@pytest.mark.parametrize("argv", ADMIN_COMMANDS, ids=" ".join)
+def test_a_command_says_sha_is_stopped(stopped, argv, capsys):
+    from sha_local import cli
+
+    if argv == ["status"]:
+        cli.main(argv)
+        assert cli.STOPPED in capsys.readouterr().out
+        return
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 1
+    assert capsys.readouterr().err.strip() == cli.STOPPED
+
+
+def test_idle_now_when_stopped(stopped):
+    from sha_local import cli
+
+    assert cli.idle_now(30)
+
+
+def test_doctor_says_stopped_and_finishes(stopped, monkeypatch, capsys):
+    import base64
+
+    from sha_local import cli
+    from sha_local.config import DEFAULT_TOML
+
+    config = stopped / "config.toml"
+    config.write_text(
+        DEFAULT_TOML.format(
+            gateway_url="wss://gateway.example/v1/tunnel",
+            pin=base64.b64encode(bytes(32)).decode(),
+            app_url="https://app.example",
+            name="Home",
+            timezone="Europe/London",
+            language="en-GB",
+            models_dir=stopped / "models",
+            device="cpu",
+            model=next(iter(cli.MODEL_FILES)),
+            settings="",
+        )
+    )
+    monkeypatch.setattr(cli, "HOME_CONFIG", config)
+    monkeypatch.setattr(cli, "unseal_data_key", lambda: None)
+    monkeypatch.setattr(cli, "exposure_warnings", lambda data: [])
+    with pytest.raises(SystemExit):
+        cli.main(["doctor"])
+    out = capsys.readouterr().out
+    assert "data key sealed" in out
+    assert out.strip().endswith(cli.STOPPED)
+
+
+def test_uninstall_disables_and_removes_the_update_timer(tmp_path, monkeypatch):
+    from sha_local import cli
+
+    units, quadlets = tmp_path / "units", tmp_path / "quadlets"
+    for name in ("sha-update.timer", "sha-update.service", "sha-update.timer.d/interval.conf"):
+        (units / name).parent.mkdir(parents=True, exist_ok=True)
+        (units / name).write_text("x")
+    quadlets.mkdir()
+    for unit in cli.UNITS:
+        (quadlets / unit).write_text("x")
+    calls = []
+    monkeypatch.setattr(cli, "USER_UNITS", units)
+    monkeypatch.setattr(cli, "QUADLET_DIR", quadlets)
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: calls.append(cmd))
+    cli.main(["uninstall"])
+    assert ["systemctl", "--user", "disable", "--now", "sha-update.timer", "sha-update.service"] in calls
+    assert calls[-1] == ["systemctl", "--user", "daemon-reload"]
+    assert not list(units.iterdir()) and not list(quadlets.iterdir())
+
+
+@pytest.mark.parametrize(("typed", "meant"), [("unistall", "uninstall"), ("remoe", "uninstall"), ("stauts", "status")])
+def test_a_mistyped_command_gets_a_suggestion(typed, meant, capsys):
+    from sha_local import cli
+
+    with pytest.raises(SystemExit) as e:
+        cli.main([typed])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"Unknown command: {typed}. Did you mean {meant}?\nusage: sha")
+
+
+def test_an_unknown_command_with_nothing_close(capsys):
+    from sha_local import cli
+
+    with contextlib.suppress(SystemExit):
+        cli.main(["xyzzy"])
+    assert capsys.readouterr().err.startswith("Unknown command: xyzzy.\nusage: sha")

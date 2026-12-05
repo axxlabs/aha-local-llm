@@ -132,6 +132,7 @@ class Service:
             async with admin:
                 await self.tunnel.run()
         finally:
+            sock.unlink(missing_ok=True)  # a socket left behind reads as "running" to anything that only looks
             pruning.cancel()
             warming.cancel()
             live.cancel()
