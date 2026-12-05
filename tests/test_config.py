@@ -208,22 +208,26 @@ def test_the_models_the_household_starts_on_comes_from_the_config(tmp_path, monk
         return Config.load(tmp_path / "config.toml")
 
     assert load("qwen3.6-35b").llm_model == "qwen3.6-35b"
+    assert load("qwen3.6-35b-12gb").llm_model == "qwen3.6-35b"  # merged into it (2026-12-05): no step on update
     small = load("qwen3.6-35b-8gb")
     assert small.llm_model == "qwen3.6-35b-8gb"
     assert [f.name for f in cli.model_files(small)] == list(cli.MODEL_FILES["qwen3.6-35b-8gb"])  # install, doctor
 
 
 def test_preflight_picks_the_model_by_card_and_ram(tmp_path, monkeypatch):
-    """SPEC §3.9: the best preset the card and RAM allow (16, 12 or 8 GB); a named model is checked as named."""
+    """SPEC §3.9: the most capable preset the card and RAM allow; a named model is checked as named."""
     from sha_local import cli
 
     machine = {"vram": 8188, "ram": 15}  # what an 8 GB card and 16 GB of RAM report
     monkeypatch.setattr(cli, "machine", lambda: (machine["vram"], machine["ram"]))
     for vram, ram, want in (
-        (16303, 125, "qwen3.6-35b"),
-        (16303, 15, "qwen3.6-35b-8gb"),  # too little RAM for the 4-bit experts
-        (12282, 31, "qwen3.6-35b-12gb"),
-        (12282, 15, "qwen3.6-35b-8gb"),
+        (24564, 125, "qwen3.8-27b"),
+        (16303, 125, "qwen3.8-27b"),
+        (16303, 15, "qwen3.8-27b"),  # all on the card
+        (12282, 125, "qwen3.6-35b"),
+        (12282, 31, "qwen3.6-35b"),
+        (12282, 15, "qwen3.6-35b-8gb"),  # too little RAM for the 4-bit experts
+        (8188, 64, "qwen3.6-35b-8gb"),
         (8188, 15, "qwen3.6-35b-8gb"),
         (6144, 64, None),
         (8188, 7, None),
@@ -236,7 +240,7 @@ def test_preflight_picks_the_model_by_card_and_ram(tmp_path, monkeypatch):
     got = check()
     assert got["model qwen3.6-35b-8gb"] and got["NVIDIA GPU with 8 GB"] and got["16 GB of RAM"]
     got = check("qwen3.6-35b")  # named: checked against its own needs
-    assert not got["NVIDIA GPU with 16 GB"] and not got["32 GB of RAM"]
+    assert not got["NVIDIA GPU with 12 GB"] and not got["32 GB of RAM"]
     machine.update(vram=4096, ram=8)
     got = check()
     assert not got["a model that fits"] and not got["NVIDIA GPU with 8 GB"]

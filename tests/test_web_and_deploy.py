@@ -239,6 +239,10 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
         assert [Path(ini[model]["model"]).name, Path(ini[model]["mmproj"]).name] == list(files)  # and a vision file
         for name, url in files.items():  # a fixed revision and a hash for every file
             assert "/resolve/main/" not in url and re.fullmatch(r"[0-9a-f]{64}", cli.FILE_SHA256[name])
+    for model, m in MODELS.items():  # named after its model file
+        assert m.name == Path(next(iter(cli.MODEL_FILES[model]))).stem
+    machine = {"vram": 16303, "ram": 125}
+    monkeypatch.setattr(cli, "machine", lambda: (machine["vram"], machine["ram"]))
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path)
     only_default = cli.render_models_ini(config)
     assert "[*]" not in only_default or "fit = on" in only_default  # the shared settings stay
@@ -247,15 +251,21 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
         for f in cli.model_files(config, model):
             f.write_text("x")
     big = cli.render_models_ini(config)
-    order = ["[qwen3.6-35b]", "[qwen3.6-35b-12gb]", "[qwen3.6-35b-8gb]", "[qwen3.8-27b]"]
+    order = ["[qwen3.8-27b]", "[qwen3.6-35b]", "[qwen3.6-35b-8gb]"]
     assert [big.index(x) for x in order] == sorted(big.index(x) for x in order) and "reasoning-budget = 1024" in big
-    mid = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-12gb"))
-    assert "[qwen3.6-35b-12gb]" in mid and "[qwen3.6-35b-8gb]" in mid
-    assert "[qwen3.6-35b]" not in mid and "[qwen3.8-27b]" not in mid  # a 16 GB card's
+    assert big.count("load-on-startup = true") == 1 and "[qwen3.6-35b]\nload-on-startup = true" in big  # ours
+    machine.update(vram=12282, ram=31)  # a 12 GB card: not the 27B, though the household's 35B runs
+    mid = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb"))
+    assert "[qwen3.6-35b]" in mid and "[qwen3.8-27b]" not in mid
+    assert "[qwen3.6-35b-8gb]\nload-on-startup = true" in mid
+    machine.update(vram=8188, ram=15)
     small = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb"))
-    assert "[qwen3.6-35b-8gb]" in small and "[qwen3.6-35b]" not in small and "[qwen3.6-35b-12gb]" not in small
-    assert "c = 65536" in small and "cache-ram = 1024" in small and "; 8 GB card, 16 GB RAM" in small  # and comment
-    assert set(cli.MODEL_NEEDS) == set(MODELS) and set(cli.TIERS) <= set(MODELS)
+    assert "[qwen3.6-35b-8gb]" in small and "[qwen3.6-35b]" not in small and "[qwen3.8-27b]" not in small
+    assert "c = 65536" in small and "cache-ram = 1024" in small and "; The same model at 3 bits" in small  # comment
+    machine.update(vram=0, ram=64)  # on the CPU: by RAM
+    cpu = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb", models_device="cpu"))
+    assert "[qwen3.6-35b]" in cpu and "[qwen3.8-27b]" in cpu
+    assert set(cli.MODEL_NEEDS) == set(MODELS) and tuple(MODELS) == cli.TIERS  # best first, as the app lists them
 
 
 def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, capsys):
@@ -267,18 +277,19 @@ def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, caps
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path / "m")
     monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls, path: config))
     monkeypatch.setattr(cli, "MODELS_INI", tmp_path / "models.ini")
+    monkeypatch.setattr(cli, "machine", lambda: (16303, 125))
     empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"  # the fake download's (no bytes)
     monkeypatch.setattr(cli, "FILE_SHA256", dict.fromkeys(cli.FILE_SHA256, empty))
     got: list[str] = []
     monkeypatch.setattr(
         cli.subprocess, "run", lambda cmd, check: (got.append(cmd[-1].rsplit("/", 1)[-1]), Path(cmd[5]).touch())
     )
-    cli.cmd_models(SimpleNamespace(action="download", model="qwen3.6-35b-12gb"))
-    assert got == ["Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf", "mmproj-F16.gguf"]
+    cli.cmd_models(SimpleNamespace(action="download", model="qwen3.6-35b-8gb"))
+    assert got == ["Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf", "mmproj-F16.gguf"]
     assert "sha install" in capsys.readouterr().out  # the server offers it after that
     got.clear()
-    cli.cmd_models(SimpleNamespace(action="download", model=None))  # the default model's: the same files
-    assert got == [] and capsys.readouterr().out.count("have ") == 2
+    cli.cmd_models(SimpleNamespace(action="download", model=None))  # the default model's: shares the vision file
+    assert got == ["Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"] and capsys.readouterr().out.count("have ") == 1
     with pytest.raises(SystemExit):
         cli.cmd_models(SimpleNamespace(action="download", model="nope"))
 

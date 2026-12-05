@@ -15,6 +15,7 @@ from pathlib import Path
 
 import httpx
 
+from .config import RENAMED
 from .vault import Vault
 
 log = logging.getLogger("sha.models")
@@ -29,11 +30,17 @@ class Model:
 
 
 # In the order the app shows them; the ids are the presets of deploy/models.ini (SPEC §3.2).
+# Each named after its model file.
 MODELS: dict[str, Model] = {
-    "qwen3.6-35b": Model("Qwen3.6 35B", "Balanced. For 16 GB+ graphics cards and 32 GB RAM."),
-    "qwen3.6-35b-12gb": Model("Qwen3.6 35B (12 GB)", "Balanced. For 12 GB+ graphics cards and 32 GB RAM."),
-    "qwen3.6-35b-8gb": Model("Qwen3.6 35B (8 GB)", "Less careful. For 8 GB+ graphics cards and 16 GB RAM."),
-    "qwen3.8-27b": Model("Qwen3.8 27B (trial)", "Thorough and slow. For 16 GB+ graphics cards."),
+    "qwen3.8-27b": Model("Qwen3.8-27B-UD-IQ3_S", "Dense, all 27B used per token. Most capable. Needs 16 GB VRAM."),
+    "qwen3.6-35b": Model(
+        "Qwen3.6-35B-A3B-UD-Q4_K_XL",
+        "Mixture of experts, 3B active per token. Fits from 12 GB VRAM up; experts that don't fit run from RAM.",
+    ),
+    "qwen3.6-35b-8gb": Model(
+        "Qwen3.6-35B-A3B-UD-IQ3_XXS",
+        "Smaller quant of the same model. Fits from 8 GB VRAM + 16 GB RAM up; experts that don't fit run from RAM.",
+    ),
 }
 
 
@@ -44,6 +51,7 @@ class ModelChoice:
         self.llm = llm
         saved = vault.read_json(self.path, None) if self.path.exists() else None
         chosen = saved.get("model") if isinstance(saved, dict) else None
+        chosen = RENAMED.get(chosen, chosen) if isinstance(chosen, str) else None
         self.llm.model = chosen if chosen in MODELS else default
 
     @property

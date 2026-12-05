@@ -107,6 +107,9 @@ def host_language() -> str:
     return "en-GB"
 
 
+# Model presets merged into another (SPEC §3.2): a saved choice of the old id means the new one.
+RENAMED = {"qwen3.6-35b-12gb": "qwen3.6-35b"}  # 2026-12-05: one 4-bit preset, sized to the card by --fit
+
 DEVICES = ("gpu", "cpu")
 
 
@@ -150,7 +153,7 @@ class Config:
         agent = raw.get("agent", {})
         chosen = {}
         if "model" in models:  # else the default (SHA_LLM_MODEL in the environment, or the field's own)
-            chosen["llm_model"] = str(models["model"])
+            chosen["llm_model"] = RENAMED.get(str(models["model"]), str(models["model"]))
         for setting in SETTINGS:  # every choice from its section, with its one default
             value = raw.get(setting.section, {}).get(setting.key, setting.default)
             if isinstance(setting.default, bool):

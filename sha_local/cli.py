@@ -62,21 +62,17 @@ FILE_SHA256 = {
     "Qwen3.8-27B-mmproj-F16.gguf": "cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e",
 }
 MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision projector (SPEC §3.2)
+    "qwen3.8-27b": {
+        "Qwen3.8-27B-UD-IQ3_S.gguf": f"{QWEN38}/Qwen3.8-27B-UD-IQ3_S.gguf",
+        "Qwen3.8-27B-mmproj-F16.gguf": f"{QWEN38}/mmproj-F16.gguf",
+    },
     "qwen3.6-35b": {
         "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
         "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
     },
-    "qwen3.6-35b-12gb": {  # the same files, in a preset for a 12 GB card
-        "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
-        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
-    },
-    "qwen3.6-35b-8gb": {  # the same model at 3 bits, for an 8 GB card and 16 GB of RAM
+    "qwen3.6-35b-8gb": {  # the same model at 3 bits
         "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf",
         "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
-    },
-    "qwen3.8-27b": {  # on trial (2026-12-04): first in the browsing bench
-        "Qwen3.8-27B-UD-IQ3_S.gguf": f"{QWEN38}/Qwen3.8-27B-UD-IQ3_S.gguf",
-        "Qwen3.8-27B-mmproj-F16.gguf": f"{QWEN38}/mmproj-F16.gguf",
     },
 }
 BROWSER_CONFIG = HOME_CONFIG.parent / "browser.json"  # the browser's Playwright MCP configuration (SPEC §3.7)
@@ -372,19 +368,20 @@ def render_models_ini(config: Config) -> str:
     def files(block: list[str]) -> tuple[str, ...]:
         return tuple(Path(x.split("=", 1)[1].strip()).name for x in block if re.match(r"(model|mmproj)\s*=", x))
 
-    # The household's preset and those needing no more card and RAM than it, never one for a bigger machine.
-    ours = MODEL_NEEDS.get(config.llm_model, MODEL_NEEDS[TIERS[0]])
+    # The household's preset and those this machine's card and RAM allow (on the CPU, its RAM), never one for a
+    # bigger machine. The household's loads on start.
+    vram, ram = machine()
 
     def here(block: list[str]) -> bool:
         if name(block) == "*":
             return True
-        need = MODEL_NEEDS[name(block)]
-        return (
-            need.vram <= ours.vram
-            and need.ram <= ours.ram
-            and all((config.models_dir / f).exists() for f in files(block))
-        )
+        card_ok, ram_ok = fits(name(block), vram, ram)
+        allowed = name(block) == config.llm_model or (ram_ok and (card_ok or config.models_device == "cpu"))
+        return allowed and all((config.models_dir / f).exists() for f in files(block))
 
+    for b in blocks:
+        if name(b) == config.llm_model:
+            b.insert(b.index(f"[{name(b)}]") + 1, "load-on-startup = true")
     return "\n".join("\n".join(b) for b in blocks if here(b)).rstrip("\n") + "\n"
 
 
@@ -796,15 +793,15 @@ class Needs:
     disk: int  # GB free for its files
 
 
-# What each model needs of the machine (SPEC §3.2, §3.9 `sha preflight`). Worked out from the files' sizes; only the
-# 16 GB one is measured.
+# The least each model needs of the machine (SPEC §3.2, §3.9 `sha preflight`); `--fit` uses a bigger card. Worked
+# out from the files' sizes: RAM holds the experts that don't fit on the card, the prompt cache and ~4 GB for the
+# system, the browser and the agent.
 MODEL_NEEDS = {
-    "qwen3.6-35b": Needs(16, 32, 30),
-    "qwen3.6-35b-12gb": Needs(12, 32, 30),
-    "qwen3.6-35b-8gb": Needs(8, 16, 16),
-    "qwen3.8-27b": Needs(16, 16, 15),
+    "qwen3.8-27b": Needs(16, 16, 15),  # all on the card; RAM for the 8 GB prompt cache
+    "qwen3.6-35b": Needs(12, 32, 30),  # on 12 GB: ~16 GB of experts + 8 GB prompt cache in RAM
+    "qwen3.6-35b-8gb": Needs(8, 16, 16),  # on 8 GB: ~9 GB of experts + 1 GB prompt cache in RAM
 }
-TIERS = ("qwen3.6-35b", "qwen3.6-35b-12gb", "qwen3.6-35b-8gb")  # what preflight and init pick, best first
+TIERS = tuple(MODEL_NEEDS)  # what preflight and init pick: the first that fits, best first
 
 
 def machine() -> tuple[int, int]:
@@ -1186,7 +1183,7 @@ Then each person: Settings → Connections → Connect in the app, or sha mail c
     s.set_defaults(fn=cmd_restore)
     s = sub.add_parser("models", help="download a model's files (the default model's, unless one is named)")
     s.add_argument("action", choices=["download"])
-    s.add_argument("model", nargs="?", help="e.g. qwen3.6-35b-8gb")
+    s.add_argument("model", nargs="?", help="e.g. qwen3.6-35b")
     s.set_defaults(fn=cmd_models)
     sub.add_parser("run", help="run the agent (used inside its container)").set_defaults(fn=cmd_run)
 

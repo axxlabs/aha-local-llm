@@ -362,29 +362,25 @@ async def test_settings_show_the_households_model(tmp_path):
     listing = phone.inbox()[0]
     assert listing["current"] == "qwen3.6-35b"
     assert listing["choices"] == [
-        {
-            "id": "qwen3.6-35b",
-            "name": "Qwen3.6 35B",
-            "note": "Balanced. For 16 GB+ graphics cards and 32 GB RAM.",
-            "ready": True,
-        },
         # listed, but the model server doesn't offer it (not this computer's preset): the app can't choose it
         {
-            "id": "qwen3.6-35b-12gb",
-            "name": "Qwen3.6 35B (12 GB)",
-            "note": "Balanced. For 12 GB+ graphics cards and 32 GB RAM.",
+            "id": "qwen3.8-27b",
+            "name": "Qwen3.8-27B-UD-IQ3_S",
+            "note": "Dense, all 27B used per token. Most capable. Needs 16 GB VRAM.",
             "ready": False,
+        },
+        {
+            "id": "qwen3.6-35b",
+            "name": "Qwen3.6-35B-A3B-UD-Q4_K_XL",
+            "note": "Mixture of experts, 3B active per token. Fits from 12 GB VRAM up; experts that don't fit run from"
+            " RAM.",
+            "ready": True,
         },
         {
             "id": "qwen3.6-35b-8gb",
-            "name": "Qwen3.6 35B (8 GB)",
-            "note": "Less careful. For 8 GB+ graphics cards and 16 GB RAM.",
-            "ready": False,
-        },
-        {
-            "id": "qwen3.8-27b",
-            "name": "Qwen3.8 27B (trial)",
-            "note": "Thorough and slow. For 16 GB+ graphics cards.",
+            "name": "Qwen3.6-35B-A3B-UD-IQ3_XXS",
+            "note": "Smaller quant of the same model. Fits from 8 GB VRAM + 16 GB RAM up; experts that don't fit run"
+            " from RAM.",
             "ready": False,
         },
     ]
@@ -399,6 +395,9 @@ async def test_settings_show_the_households_model(tmp_path):
     assert phone.inbox()[0]["current"] == "qwen3.6-35b"
     rig.accounts.vault.write_json(tmp_path / "data" / FILE, {"model": "gemma-4-12b"})  # chosen before the removal
     again = ModelChoice(rig.accounts.vault, tmp_path / "data", FakeModelServer([]), "qwen3.6-35b")
+    assert again.current == "qwen3.6-35b"
+    rig.accounts.vault.write_json(tmp_path / "data" / FILE, {"model": "qwen3.6-35b-12gb"})  # merged (2026-12-05)
+    again = ModelChoice(rig.accounts.vault, tmp_path / "data", FakeModelServer([]), "qwen3.6-35b-8gb")
     assert again.current == "qwen3.6-35b"
 
 
