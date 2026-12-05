@@ -4,12 +4,16 @@
 
 The model server runs in router mode with one model loaded at a time (`--models-max 1`); a request naming
 another preset of `models.ini` makes it swap. The choice is kept encrypted in the data folder, and a model is
-offered only when the model server lists it.
+offered when the model server lists it and its files are here and checked. The files each model needs, their
+hashes and sizes, and what each needs of the machine are here too: `sha models download` and the app's downloads
+(`downloads.py`) share them.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +25,122 @@ from .vault import Vault
 log = logging.getLogger("sha.models")
 
 FILE = "model.json"
+
+# Model files at a fixed revision of their repository, never a moving branch, and checked against these hashes
+# after download: the release that names them is signed, so the files are as good as signed too.
+QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c"
+QWEN38 = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9"
+FILE_SHA256 = {
+    "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
+    "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": "9c964e657212fea1f24905dd7b0a89b82fd807d19fab0b41da14251b07b88fbe",
+    "Qwen3.6-35B-A3B-mmproj-F16.gguf": "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f",
+    "Qwen3.8-27B-UD-IQ3_S.gguf": "d847e2c1e4aa276e4b7b8e9ad7628050e61e165d49ab995407bc36677a6f3864",
+    "Qwen3.8-27B-mmproj-F16.gguf": "cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e",
+}
+FILE_SIZE = {  # bytes, at the same revisions: progress, and the disk check before a download
+    "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": 22_360_456_160,
+    "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": 13_211_155_424,
+    "Qwen3.6-35B-A3B-mmproj-F16.gguf": 899_283_680,
+    "Qwen3.8-27B-UD-IQ3_S.gguf": 12_040_883_104,
+    "Qwen3.8-27B-mmproj-F16.gguf": 927_607_488,
+}
+MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision projector (SPEC §3.2)
+    "qwen3.8-27b": {
+        "Qwen3.8-27B-UD-IQ3_S.gguf": f"{QWEN38}/Qwen3.8-27B-UD-IQ3_S.gguf",
+        "Qwen3.8-27B-mmproj-F16.gguf": f"{QWEN38}/mmproj-F16.gguf",
+    },
+    "qwen3.6-35b": {
+        "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
+    },
+    "qwen3.6-35b-8gb": {  # the same model at 3 bits
+        "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf",
+        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
+    },
+}
+
+
+@dataclass(frozen=True)
+class Needs:
+    vram: int  # GB of graphics memory
+    ram: int  # GB of RAM
+    disk: int  # GB free for its files
+
+
+# The least each model needs of the machine (SPEC §3.2, §3.9 `sha preflight`); `--fit` uses a bigger card. Worked
+# out from the files' sizes: RAM holds the experts that don't fit on the card, the prompt cache and ~4 GB for the
+# system, the browser and the agent.
+MODEL_NEEDS = {
+    "qwen3.8-27b": Needs(16, 16, 15),  # all on the card; RAM for the 8 GB prompt cache
+    "qwen3.6-35b": Needs(12, 16, 30),  # on 12 GB: ~16 GB of experts mapped from the file; runs on 12 GB + 16 GB
+    "qwen3.6-35b-8gb": Needs(8, 16, 16),  # on 8 GB: ~9 GB of experts + 1 GB prompt cache in RAM
+}
+TIERS = tuple(MODEL_NEEDS)  # what preflight and init pick: the first that fits, best first
+
+
+def fits(model: str, vram: int, ram: int) -> tuple[bool, bool]:
+    """Whether the card and the RAM are big enough for the model. A card reports a little under its size, and RAM
+    up to 2 GB under (firmware, an integrated GPU)."""
+    need = MODEL_NEEDS[model]
+    return vram >= (need.vram - 1) * 1024, ram >= need.ram - 2
+
+
+def allowed(model: str, vram: int, ram: int, device: str, household: str) -> bool:
+    """Whether this machine runs the model (SPEC §3.2): the household's own always; another when the RAM is big
+    enough and the card too (on the CPU, the RAM alone). `vram` in MiB, `ram` in GiB."""
+    if model == household:
+        return True
+    card_ok, ram_ok = fits(model, vram, ram)
+    return ram_ok and (card_ok or device == "cpu")
+
+
+def model_size(model: str) -> int:
+    return sum(FILE_SIZE[f] for f in MODEL_FILES[model])
+
+
+def stamp_mark(path: Path, digest: str) -> str:
+    st = path.stat()
+    return f"{digest} {st.st_size} {st.st_mtime_ns}"
+
+
+def stamped(path: Path) -> bool:
+    """The file was checked against FILE_SHA256 and hasn't changed since (its stamp: hash, size, change time)."""
+    want = FILE_SHA256.get(path.name)
+    stamp = path.with_name(path.name + ".sha256")
+    try:
+        return want is not None and stamp.read_text().strip() == stamp_mark(path, want)
+    except OSError:
+        return False
+
+
+def write_stamp(path: Path) -> None:
+    path.with_name(path.name + ".sha256").write_text(stamp_mark(path, FILE_SHA256[path.name]) + "\n")
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 24):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def file_ok(path: Path) -> bool:
+    """The file is the one this release names (FILE_SHA256). Hashing 23 GB takes a minute, so a stamp beside it
+    remembers a file already checked, by its size and change time."""
+    if not path.exists():
+        return False
+    if stamped(path):
+        return True
+    if sha256_of(path) != FILE_SHA256[path.name]:
+        return False
+    write_stamp(path)
+    return True
+
+
+def files_ready(models_dir: Path, model: str) -> bool:
+    """Every file of the model is here and checked (by its stamp only: never hashes, so it's quick)."""
+    return all(stamped(models_dir / f) for f in MODEL_FILES[model])
 
 
 @dataclass(frozen=True)
@@ -45,11 +165,29 @@ MODELS: dict[str, Model] = {
 }
 
 
+LISTED_FOR = 5  # seconds a /models answer is reused: progress goes out every second, the listing with it
+
+
 class ModelChoice:
-    def __init__(self, vault: Vault, data_dir: Path, llm, default: str) -> None:
+    def __init__(
+        self,
+        vault: Vault,
+        data_dir: Path,
+        llm,
+        default: str,
+        models_dir: Path | None = None,
+        machine: tuple[int, int] | None = None,
+        device: str = "gpu",
+    ) -> None:
         self.vault = vault
         self.path = data_dir / FILE
         self.llm = llm
+        self.default = default
+        self.models_dir = models_dir  # None: files aren't checked (no models folder here)
+        self.machine = machine  # (VRAM MiB, RAM GiB), stamped in the unit by `sha install`; None: unknown
+        self.device = device
+        self.downloads = None  # downloads.Downloads, set by the service
+        self._listed: tuple[float, set[str]] = (0.0, set())
         saved = vault.read_json(self.path, None) if self.path.exists() else None
         chosen = saved.get("model") if isinstance(saved, dict) else None
         chosen = RENAMED.get(chosen, chosen) if isinstance(chosen, str) else None
@@ -59,21 +197,47 @@ class ModelChoice:
     def current(self) -> str:
         return self.llm.model
 
-    async def available(self) -> set[str]:
+    async def available(self, fresh: bool = True) -> set[str]:
         """The models the model server lists (it lists the presets of models.ini)."""
+        at, listed = self._listed
+        if not fresh and time.monotonic() - at < LISTED_FOR:
+            return listed
         try:
             r = await self.llm.client.get(f"{self.llm.url}/models", timeout=10)
-            return {m["id"] for m in r.json().get("data", []) if isinstance(m, dict) and "id" in m}
+            listed = {m["id"] for m in r.json().get("data", []) if isinstance(m, dict) and "id" in m}
         except (httpx.HTTPError, ValueError, AttributeError):
-            return set()
+            listed = set()
+        self._listed = (time.monotonic(), listed)
+        return listed
 
-    async def listing(self) -> dict:
-        ready = await self.available()
-        choices = [{"id": k, "name": m.name, "note": m.note, "ready": k in ready} for k, m in MODELS.items()]
-        return {"t": "model", "current": self.current, "choices": choices}
+    def fits(self, model: str) -> bool:
+        if self.machine is None:
+            return True
+        return allowed(model, *self.machine, self.device, self.default)
+
+    def files_here(self, model: str) -> bool:
+        return self.models_dir is None or files_ready(self.models_dir, model)
+
+    async def listing(self, fresh: bool = True) -> dict:
+        listed = await self.available(fresh)
+        choices = [
+            {
+                "id": k,
+                "name": m.name,
+                "note": m.note,
+                "ready": k in listed and self.files_here(k),
+                "size": model_size(k),
+                "fits": self.fits(k),
+            }
+            for k, m in MODELS.items()
+        ]
+        out = {"t": "model", "current": self.current, "choices": choices}
+        if self.downloads is not None and (state := self.downloads.status()):
+            out["download"] = state
+        return out
 
     async def set(self, model: str) -> bool:
-        if model not in MODELS or model not in await self.available():
+        if model not in MODELS or model not in await self.available() or not self.files_here(model):
             return False
         if model != self.llm.model:
             self.llm.model = model

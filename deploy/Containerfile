@@ -8,5 +8,5 @@ COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY sha_local ./sha_local
 RUN uv sync --frozen --no-dev
-ENV PATH=/opt/venv/bin:$PATH SHA_DATA_DIR=/data SHA_CONFIG_FILE=/config/config.toml
+ENV PATH=/opt/venv/bin:$PATH SHA_DATA_DIR=/data SHA_MODELS_DIR=/models SHA_CONFIG_FILE=/config/config.toml
 ENTRYPOINT ["sha", "run"]

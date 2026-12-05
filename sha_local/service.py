@@ -16,6 +16,7 @@ from .accounts import Accounts
 from .agent import Agent
 from .certs import public_b64
 from .config import Config
+from .downloads import Downloads
 from .e2e import crypto
 from .e2e.channel import Channel
 from .llm import LLM
@@ -42,6 +43,14 @@ ANNOUNCE_SECONDS = 4  # telling everyone sha is restarting, before it stops
 PRUNE_EVERY = 3600
 
 
+def machine_facts() -> tuple[int, int] | None:
+    """The card's memory (MiB) and the RAM (GiB), stamped in the unit by `sha install` (SPEC §3.2)."""
+    try:
+        return int(os.environ["SHA_VRAM"]), int(os.environ["SHA_RAM"])
+    except (KeyError, ValueError):
+        return None
+
+
 class Service:
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -54,7 +63,9 @@ class Service:
             module.register(self.registry)
         self.browser = browser_pool.BrowserPool(config.browser_url)
         self.llm = LLM(config.llm_url, config.llm_model)
-        self.models = ModelChoice(self.vault, data, self.llm, config.llm_model)
+        self.models = ModelChoice(
+            self.vault, data, self.llm, config.llm_model, config.models_dir, machine_facts(), config.models_device
+        )
         self.channel = Channel(
             self.accounts,
             data / "keys",
@@ -65,6 +76,9 @@ class Service:
             config.history_sync_days,
             config.push_preview,
             self.models,
+        )
+        self.models.downloads = Downloads(
+            self.vault, data, config.models_dir, self.models.fits, self.channel.download_progress
         )
         self.tunnel = Tunnel(
             config.gateway_url, config.gateway_pin, self.key, self.accounts, config.household_name, self.channel
@@ -103,6 +117,7 @@ class Service:
 
     async def run(self) -> None:
         await self._close_orphan_cards()
+        self.models.downloads.resume()  # a download a restart cut off goes on (SPEC §3.2)
         count = await browser.register(self.registry, self.browser)
         self.background.start()
         pruning = asyncio.create_task(self._prune_history())

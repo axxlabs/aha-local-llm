@@ -167,7 +167,8 @@ class Config:
             household_name=hh.get("name", d["household_name"]),
             timezone=hh.get("timezone", d["timezone"]),
             language=language_tag(hh.get("language") or host_language()),
-            models_dir=Path(models.get("dir", "~/sha-models")).expanduser(),
+            # In the agent's container the folder is mounted at SHA_MODELS_DIR (SPEC §3.6).
+            models_dir=Path(os.environ.get("SHA_MODELS_DIR") or models.get("dir", "~/sha-models")).expanduser(),
             models_device=_device(models.get("device", "gpu")),
             source_url=str(agent.get("source_url", d["source_url"])),
             app_url=str(gw.get("app", d["app_url"])),

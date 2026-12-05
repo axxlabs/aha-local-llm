@@ -141,11 +141,10 @@ class PyDevice:
         await self.rig.channel.drained()
 
     def inbox(self) -> list[dict]:
-        out = []
-        for f in self.rig.take(E2E):
-            assert f.dev == self.dev
-            out.append(c.decrypt_json(self.ratchet, f.box))
-        return out
+        """What came for this device (another device's frames stay for it)."""
+        mine = [f for f in self.rig.frames if isinstance(f, E2E) and f.dev == self.dev]
+        self.rig.frames = [f for f in self.rig.frames if f not in mine]
+        return [c.decrypt_json(self.ratchet, f.box) for f in mine]
 
 
 async def test_pairing_then_messages_both_ways(tmp_path):
@@ -368,6 +367,8 @@ async def test_settings_show_the_households_model(tmp_path):
             "name": "Qwen3.8-27B-UD-IQ3_S",
             "note": "Dense, all 27B used per token. Most capable. Needs 16 GB VRAM.",
             "ready": False,
+            "size": 12_968_490_592,
+            "fits": True,
         },
         {
             "id": "qwen3.6-35b",
@@ -375,6 +376,8 @@ async def test_settings_show_the_households_model(tmp_path):
             "note": "Mixture of experts, 3B active per token. Fits from 12 GB VRAM + 16 GB RAM up; experts that don't"
             " fit run from RAM.",
             "ready": True,
+            "size": 23_259_739_840,
+            "fits": True,
         },
         {
             "id": "qwen3.6-35b-8gb",
@@ -382,6 +385,8 @@ async def test_settings_show_the_households_model(tmp_path):
             "note": "Smaller quant of the same model. Fits from 8 GB VRAM + 16 GB RAM up; experts that don't fit run"
             " from RAM.",
             "ready": False,
+            "size": 14_110_439_104,
+            "fits": True,
         },
     ]
     await phone.send({"t": "model_set", "model": "qwen3.6-35b-8gb"})
@@ -399,6 +404,75 @@ async def test_settings_show_the_households_model(tmp_path):
     rig.accounts.vault.write_json(tmp_path / "data" / FILE, {"model": "qwen3.6-35b-12gb"})  # merged (2026-12-05)
     again = ModelChoice(rig.accounts.vault, tmp_path / "data", FakeModelServer([]), "qwen3.6-35b-8gb")
     assert again.current == "qwen3.6-35b"
+
+
+async def test_a_download_from_settings_reaches_the_household_and_switches_nobody(tmp_path, monkeypatch):
+    """Settings → Model → Download (SPEC §3.2): anyone may start one, audited; its progress and its end go to every
+    connected device of everyone; once its files are checked the model is ready, and the model in use stays."""
+    import hashlib
+
+    import httpx
+
+    from sha_local import downloads, models
+    from sha_local.models import ModelChoice
+
+    def content(name):
+        return (name.encode() * 100)[:1000]
+
+    for name in models.FILE_SIZE:
+        monkeypatch.setitem(models.FILE_SIZE, name, 1000)
+        monkeypatch.setitem(models.FILE_SHA256, name, hashlib.sha256(content(name)).hexdigest())
+    monkeypatch.setattr(downloads, "CHUNK", 100)
+    urls = {u: n for fs in models.MODEL_FILES.values() for n, u in fs.items()}
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, content=content(urls[str(r.url)])))
+    folder = tmp_path / "models"
+    folder.mkdir()
+    for name in models.MODEL_FILES["qwen3.6-35b"]:  # the household's, here and checked
+        (folder / name).write_bytes(content(name))
+        models.write_stamp(folder / name)
+
+    rig = Rig(tmp_path)
+    llm = FakeModelServer(list(models.MODELS))  # the server lists every preset this machine runs
+    choice = ModelChoice(rig.accounts.vault, tmp_path / "data", llm, "qwen3.6-35b", folder, (16303, 125))
+    choice.downloads = downloads.Downloads(
+        rig.accounts.vault, tmp_path / "data", folder, choice.fits, rig.channel.download_progress, transport
+    )
+    rig.channel.models = choice
+    _, ana = await rig.pair("Ana")
+    await ana.send({"t": "hello", "name": "A"})
+    ana.inbox()
+    _, ben = await rig.pair("Ben")
+    await ben.send({"t": "hello", "name": "B"})
+    ana.inbox(), ben.inbox()
+
+    await ana.send({"t": "model_request"})
+    ready = {c["id"]: c["ready"] for c in ana.inbox()[0]["choices"]}
+    assert ready == {"qwen3.8-27b": False, "qwen3.6-35b": True, "qwen3.6-35b-8gb": False}  # listed, no files
+    await ana.send({"t": "model_set", "model": "qwen3.8-27b"})
+    assert ana.inbox() == [{"t": "error", "code": "bad_model"}]
+
+    await ana.send({"t": "model_download", "model": "qwen3.8-27b"})
+    while choice.downloads.running():
+        await asyncio.sleep(0.005)
+    await asyncio.sleep(0)
+    frames = ana.inbox()
+    seen = ben.inbox()
+    assert [f["t"] for f in frames] == ["model"] * len(frames) and len(seen) == len(frames)  # both heard it all
+    assert seen[0]["download"]["model"] == "qwen3.8-27b" and seen[0]["download"]["total"] == 2000
+    assert "download" not in seen[-1] and {c["id"]: c["ready"] for c in seen[-1]["choices"]}["qwen3.8-27b"]
+    assert all(f["current"] == "qwen3.6-35b" for f in seen) and choice.current == "qwen3.6-35b"  # nobody switched
+    audit = [json.loads(x) for x in rig.accounts.vault.records(ana.acct.dir / "audit.jsonl")]
+    assert {"model_download": "qwen3.8-27b", "via": "settings"} in [{k: a[k] for k in a if k != "ts"} for a in audit]
+
+    await ben.send({"t": "model_set", "model": "qwen3.8-27b"})  # now anyone may choose it, and everyone hears
+    assert ben.inbox()[0]["current"] == "qwen3.8-27b" and ana.inbox()[0]["current"] == "qwen3.8-27b"
+
+    choice.machine = (8188, 15)  # an 8 GB card: the 4-bit 35B doesn't fit
+    choice.default = "qwen3.6-35b-8gb"
+    await ana.send({"t": "model_download", "model": "qwen3.6-35b"})
+    assert ana.inbox()[-1] == {"t": "error", "code": "wont_fit"}
+    await ana.send({"t": "model_download_cancel"})  # nothing running: just the listing
+    assert ana.inbox()[0]["t"] == "model" and ben.inbox()[0]["t"] == "model"
 
 
 async def test_security_lists_cards_by_use_and_trusts_and_settings_forget_memories(tmp_path):

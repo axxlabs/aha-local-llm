@@ -99,7 +99,9 @@ Steps:
    it in their password manager now. With models kept elsewhere, add `--models <folder>`. If another sha install on
    this computer already uses the GPU (one model fills the card), add `--device cpu`: slower replies, and it
    can change later (`[models] device` in the config, then `sha install` and `sha restart`).
-4. **Models.** `sha models download` (~23 GB, ~14 GB on an 8 GB card; tell the user it takes a while).
+4. **Models.** `sha models download` (~23 GB, ~14 GB on an 8 GB card; tell the user it takes a while). Other
+   models this machine runs can be downloaded later from the app (Settings → Model), with no restart. That needs
+   the models folder writable by sha: a folder shared read-only with `--share` can't take them.
 5. **Install and start.** `sha install`, then `sha start`. `sha doctor` must show every line `ok`;
    `sha status` must show the services `active` and the tunnel `connected`.
 6. **Pair each person's devices.** `sha pair <name>` (e.g. `sha pair Ana`) shows a QR code; the person scans

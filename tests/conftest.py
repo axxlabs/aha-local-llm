@@ -257,3 +257,12 @@ async def settle(agent: Agent, timeout: float = 3) -> None:
     while running() and time.monotonic() < deadline:
         await asyncio.sleep(0.01)
     assert not running(), "a task is still running"
+
+
+@pytest.fixture(autouse=True)
+def a_16gb_card(monkeypatch):
+    """`sha install` stamps the machine's card and RAM in the agent's unit: tests render it for a 16 GB card and
+    128 GB of RAM, never asking this computer's nvidia-smi. Tests of other machines set their own."""
+    from sha_local import cli
+
+    monkeypatch.setattr(cli, "machine", lambda: (16303, 125))

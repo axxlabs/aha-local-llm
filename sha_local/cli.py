@@ -20,11 +20,11 @@ import socket
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .config import DEFAULT_TOML, HOME_CONFIG, HOME_DATA, Config, host_language, language_tag, settings_toml
+from .models import MODEL_FILES, MODEL_NEEDS, TIERS, allowed, file_ok, fits
 from .update import ROOT_HELPER
 
 REPO = Path(__file__).resolve().parents[1]
@@ -50,31 +50,6 @@ AGENT_IMAGE = "localhost/sha-agent:latest"
 DATA_KEY_CRED = KEY_DIR / "data-key.cred"
 USER_CREDS = HOME_CONFIG.parent  # where installs before release 4 sealed them, with `systemd-creds --user`
 MODELS_INI = HOME_CONFIG.parent / "models.ini"  # deploy/models.ini with the presets whose files are here (SPEC §3.2)
-# Model files at a fixed revision of their repository, never a moving branch, and checked against these hashes
-# after download: the release that names them is signed, so the files are as good as signed too.
-QWEN36 = "https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF/resolve/a483e9e6cbd595906af30beda3187c2663a1118c"
-QWEN38 = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4af51b3542f775b0a8e4b310bfb3f17e01c306c9"
-FILE_SHA256 = {
-    "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": "707a55a8a4397ecde44de0c499d3e68c1ad1d240d1da65826b4949d1043f4450",
-    "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": "9c964e657212fea1f24905dd7b0a89b82fd807d19fab0b41da14251b07b88fbe",
-    "Qwen3.6-35B-A3B-mmproj-F16.gguf": "8971ee4f331ff0a4c609374f32984b3d4e6dc086c0aa35f1d637fad1829e887f",
-    "Qwen3.8-27B-UD-IQ3_S.gguf": "d847e2c1e4aa276e4b7b8e9ad7628050e61e165d49ab995407bc36677a6f3864",
-    "Qwen3.8-27B-mmproj-F16.gguf": "cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e",
-}
-MODEL_FILES = {  # per model (the ids of MODELS): the model, then its vision projector (SPEC §3.2)
-    "qwen3.8-27b": {
-        "Qwen3.8-27B-UD-IQ3_S.gguf": f"{QWEN38}/Qwen3.8-27B-UD-IQ3_S.gguf",
-        "Qwen3.8-27B-mmproj-F16.gguf": f"{QWEN38}/mmproj-F16.gguf",
-    },
-    "qwen3.6-35b": {
-        "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
-        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
-    },
-    "qwen3.6-35b-8gb": {  # the same model at 3 bits
-        "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": f"{QWEN36}/Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf",
-        "Qwen3.6-35B-A3B-mmproj-F16.gguf": f"{QWEN36}/mmproj-F16.gguf",
-    },
-}
 BROWSER_CONFIG = HOME_CONFIG.parent / "browser.json"  # the browser's Playwright MCP configuration (SPEC §3.7)
 
 
@@ -397,6 +372,7 @@ def cmd_init(a) -> None:
 def render_units(config: Config) -> dict[str, str]:
     from . import BUILD, RELEASE_NUMBER
 
+    vram, ram = machine()
     gateway_volume = ""
     if config.gateway_url.startswith("unix:"):
         # Mount the socket's folder, not the socket: a restarted gateway makes a new socket file.
@@ -419,6 +395,8 @@ def render_units(config: Config) -> dict[str, str]:
         "@GPU@": "AddDevice=nvidia.com/gpu=all" if config.models_device == "gpu" else "# no GPU: [models] device = cpu",
         "@CPU_ARGS@": "" if config.models_device == "gpu" else " --n-gpu-layers 0",
         "@BUILD@": BUILD,
+        "@VRAM@": str(vram),
+        "@RAM@": str(ram),
         "@RELEASE@": "" if RELEASE_NUMBER is None else str(RELEASE_NUMBER),
     }
     out = {}
@@ -431,8 +409,9 @@ def render_units(config: Config) -> dict[str, str]:
 
 
 def render_models_ini(config: Config) -> str:
-    """deploy/models.ini without the presets whose files aren't on this computer (SPEC §3.2): the model server
-    lists what it's given, and the app offers only what the server lists."""
+    """deploy/models.ini with the presets this machine runs, whether their files are here yet or not (SPEC §3.2):
+    the model server lists them all and loads one once its files are here, so a model downloaded from the app needs
+    no restart. The app offers one when the server lists it and its files are checked."""
     blocks: list[list[str]] = [[]]
     for line in (DEPLOY / "models.ini").read_text().splitlines():
         if re.match(r"\[.+\]\s*$", line):
@@ -445,19 +424,12 @@ def render_models_ini(config: Config) -> str:
     def name(block: list[str]) -> str:
         return next((x for x in block if x.startswith("[")), "[*]").strip()[1:-1]
 
-    def files(block: list[str]) -> tuple[str, ...]:
-        return tuple(Path(x.split("=", 1)[1].strip()).name for x in block if re.match(r"(model|mmproj)\s*=", x))
-
     # The household's preset and those this machine's card and RAM allow (on the CPU, its RAM), never one for a
-    # bigger machine. The household's loads on start.
+    # bigger machine (models.allowed). The household's loads on start.
     vram, ram = machine()
 
     def here(block: list[str]) -> bool:
-        if name(block) == "*":
-            return True
-        card_ok, ram_ok = fits(name(block), vram, ram)
-        allowed = name(block) == config.llm_model or (ram_ok and (card_ok or config.models_device == "cpu"))
-        return allowed and all((config.models_dir / f).exists() for f in files(block))
+        return name(block) == "*" or allowed(name(block), vram, ram, config.models_device, config.llm_model)
 
     for b in blocks:
         if name(b) == config.llm_model:
@@ -866,24 +838,6 @@ def cmd_update(a) -> None:
         die(f"sha update: {e}")
 
 
-@dataclass(frozen=True)
-class Needs:
-    vram: int  # GB of graphics memory
-    ram: int  # GB of RAM
-    disk: int  # GB free for its files
-
-
-# The least each model needs of the machine (SPEC §3.2, §3.9 `sha preflight`); `--fit` uses a bigger card. Worked
-# out from the files' sizes: RAM holds the experts that don't fit on the card, the prompt cache and ~4 GB for the
-# system, the browser and the agent.
-MODEL_NEEDS = {
-    "qwen3.8-27b": Needs(16, 16, 15),  # all on the card; RAM for the 8 GB prompt cache
-    "qwen3.6-35b": Needs(12, 16, 30),  # on 12 GB: ~16 GB of experts mapped from the file; runs on 12 GB + 16 GB
-    "qwen3.6-35b-8gb": Needs(8, 16, 16),  # on 8 GB: ~9 GB of experts + 1 GB prompt cache in RAM
-}
-TIERS = tuple(MODEL_NEEDS)  # what preflight and init pick: the first that fits, best first
-
-
 def machine() -> tuple[int, int]:
     """This computer's graphics memory (MiB, the biggest card; 0 without nvidia-smi) and RAM (whole GiB)."""
     vram = 0
@@ -900,13 +854,6 @@ def machine() -> tuple[int, int]:
     except OSError:
         pass
     return vram, ram
-
-
-def fits(model: str, vram: int, ram: int) -> tuple[bool, bool]:
-    """Whether the card and the RAM are big enough for the model. A card reports a little under its size, and RAM
-    up to 2 GB under (firmware, an integrated GPU)."""
-    need = MODEL_NEEDS[model]
-    return vram >= (need.vram - 1) * 1024, ram >= need.ram - 2
 
 
 def pick_model(vram: int, ram: int) -> str | None:
@@ -1061,7 +1008,7 @@ def cmd_doctor(a) -> None:
     check(
         "model presets up to date",
         MODELS_INI.exists() and MODELS_INI.read_text() == render_models_ini(config),
-        "sha install, then sha restart (the model server offers the models whose files are here, SPEC §3.2)",
+        "sha install, then sha restart (the model server offers the presets this machine runs, SPEC §3.2)",
     )
     check(
         "data key sealed to this computer",
@@ -1088,46 +1035,45 @@ def model_files(config: Config, model: str | None = None) -> dict[Path, str]:
     return {config.models_dir / name: url for name, url in MODEL_FILES[model].items()}
 
 
-def file_ok(path: Path) -> bool:
-    """The file is the one this release names (FILE_SHA256). Hashing 23 GB takes a minute, so a stamp beside it
-    remembers a file already checked, by its size and change time."""
-    want = FILE_SHA256[path.name]
-    if not path.exists():
-        return False
-    st = path.stat()
-    mark = f"{want} {st.st_size} {st.st_mtime_ns}"
-    stamp = path.with_name(path.name + ".sha256")
-    if stamp.exists() and stamp.read_text().strip() == mark:
-        return True
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(1 << 24):
-            h.update(chunk)
-    if h.hexdigest() != want:
-        return False
-    stamp.write_text(mark + "\n")
-    return True
-
-
 def cmd_models(a) -> None:
+    import asyncio
+
+    from . import downloads
+
     config = Config.load(HOME_CONFIG)
     model = a.model or config.llm_model
     config.models_dir.mkdir(parents=True, exist_ok=True)
-    for target, url in model_files(config, model).items():
-        if target.exists():
-            print(f"checking {target.name}…", flush=True)
-            if file_ok(target):
+    targets = model_files(config, model)
+
+    async def get() -> None:
+        async with downloads.new_client() as client:
+            for target, url in targets.items():
+                if not target.exists():
+                    print(f"downloading {target.name}…", flush=True)
+
+                async def checking(name=target.name) -> None:
+                    print(f"checking {name}…", flush=True)
+
+                await downloads.get_file(client, config.models_dir, target.name, url, lambda n: None, checking)
                 print(f"have {target.name}")
-                continue
-            die(f"{target} isn't the file this release names (its SHA-256 differs). Delete it and run this again.")
-        print(f"downloading {target.name}…")
-        part = target.with_name(target.name + ".part")
-        subprocess.run(["curl", "-fL", "-C", "-", "-o", str(part), url], check=True)
-        part.rename(target)
-        if not file_ok(target):
-            target.unlink()
-            die(f"{target.name} downloaded, but it isn't the file this release names (its SHA-256 differs); deleted.")
-    if model != config.llm_model or not MODELS_INI.exists() or MODELS_INI.read_text() != render_models_ini(config):
+
+    try:
+        held = downloads.lock(config.models_dir)
+        try:
+            downloads.check_space(config.models_dir, downloads.remaining(config.models_dir, model))
+            asyncio.run(get())
+        finally:
+            held.close()
+    except downloads.DownloadError as e:
+        die(
+            {
+                "download_busy": "Another model download is running (the app's, or another `sha models download`).",
+                "no_space": f"Not enough disk space in {config.models_dir}: "
+                f"{e.extra.get('need', 0) / 1e9:.0f} GB needed, {e.extra.get('free', 0) / 1e9:.0f} GB free.",
+                "bad_file": "A downloaded file isn't the one this release names (its SHA-256 differs); deleted.",
+            }.get(e.code, "The download failed; run this again to resume it.")
+        )
+    if not MODELS_INI.exists() or MODELS_INI.read_text() != render_models_ini(config):
         print("Then `sha install` and `sha restart`: the model server offers it after that.")
 
 

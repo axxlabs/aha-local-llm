@@ -198,6 +198,7 @@ def test_units_render_with_sandboxing(tmp_path, monkeypatch):
     from sha_local.config import Config
 
     monkeypatch.setattr(cli, "HOME_DATA", tmp_path / "data")
+    monkeypatch.setattr(cli, "machine", lambda: (16303, 125))
     config = Config(
         gateway_url="unix:/run/user/1000/sha-gateway/gateway.sock",
         gateway_pin="x",
@@ -214,46 +215,54 @@ def test_units_render_with_sandboxing(tmp_path, monkeypatch):
     assert "Internal=true" in units["sha-internal.network"]
     # The data key: published in memory by the root helper at boot, mounted read-only (SPEC §3.8.1).
     assert f"Volume={cli.KEY_RUN}/data-key:/run/sha/data-key:ro" in agent
-    # The key never travels in the environment: the only variables are the build's stamp (SPEC §10.2).
+    # The key never travels in the environment: the only variables are the build's stamp (SPEC §10.2) and the
+    # machine's card and RAM, for which models it may download (§3.2).
     env = [line for line in agent.splitlines() if line.startswith("Environment=")]
-    assert "SHA_DATA_KEY" not in agent and [e.split("=")[1] for e in env] == ["SHA_BUILD", "SHA_RELEASE"]
+    assert "SHA_DATA_KEY" not in agent
+    assert [e.split("=")[1] for e in env] == ["SHA_BUILD", "SHA_RELEASE", "SHA_VRAM", "SHA_RAM"]
+    assert "Environment=SHA_VRAM=16303" in agent and "Environment=SHA_RAM=125" in agent
+    # The models folder: read-write for the agent, which downloads into it; read-only for the model server (§3.6).
+    assert f"Volume={tmp_path / 'models'}:/models\n" in agent
+    assert f"Volume={tmp_path / 'models'}:/models:ro" in llm
     for text in units.values():
         assert not re.search(r"@[A-Z_]+@", text)
 
 
-def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are_here(tmp_path, monkeypatch):
-    """SPEC §3.2: MODELS, MODEL_FILES and deploy/models.ini name the same models; the server is given only the
-    presets whose files exist, so the app can't offer a model that isn't downloaded, and of presets sharing
-    files the household's and those for smaller cards, never one for a bigger card."""
+def test_every_model_has_a_preset_and_files_and_the_presets_this_machine_runs(tmp_path, monkeypatch):
+    """SPEC §3.2: MODELS, MODEL_FILES and deploy/models.ini name the same models; the server is given every preset
+    this machine runs, files here or not (it loads one once its files are, so a download needs no restart): the
+    household's and those for its card and RAM, never one for a bigger card."""
     import configparser
     import dataclasses
 
-    from sha_local import cli
+    from sha_local import cli, models
     from sha_local.config import Config
     from sha_local.models import MODELS
 
     ini = configparser.ConfigParser(interpolation=None)
     ini.read_string((cli.DEPLOY / "models.ini").read_text().split("\n", 1)[1])  # without "version = 1"
-    assert set(MODELS) == set(cli.MODEL_FILES) == set(ini.sections()) - {"*"}
-    for model, files in cli.MODEL_FILES.items():
+    assert set(MODELS) == set(models.MODEL_FILES) == set(ini.sections()) - {"*"}
+    assert set(models.FILE_SHA256) == set(models.FILE_SIZE) == {f for fs in models.MODEL_FILES.values() for f in fs}
+    for model, files in models.MODEL_FILES.items():
         assert [Path(ini[model]["model"]).name, Path(ini[model]["mmproj"]).name] == list(files)  # and a vision file
-        for name, url in files.items():  # a fixed revision and a hash for every file
-            assert "/resolve/main/" not in url and re.fullmatch(r"[0-9a-f]{64}", cli.FILE_SHA256[name])
+        for name, url in files.items():  # a fixed revision, a hash and a size for every file
+            assert "/resolve/main/" not in url and re.fullmatch(r"[0-9a-f]{64}", models.FILE_SHA256[name])
+            assert models.FILE_SIZE[name] > 500_000_000
+        assert models.model_size(model) < models.MODEL_NEEDS[model].disk * 1024**3  # preflight's disk check holds it
     for model, m in MODELS.items():  # named after its model file
-        assert m.name == Path(next(iter(cli.MODEL_FILES[model]))).stem
+        assert m.name == Path(next(iter(models.MODEL_FILES[model]))).stem
     machine = {"vram": 16303, "ram": 125}
     monkeypatch.setattr(cli, "machine", lambda: (machine["vram"], machine["ram"]))
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path)
-    only_default = cli.render_models_ini(config)
-    assert "[*]" not in only_default or "fit = on" in only_default  # the shared settings stay
-    assert "[qwen3.6-35b]" not in only_default and "[qwen3.6-35b-8gb]" not in only_default  # no files yet
-    for model in cli.MODEL_FILES:
-        for f in cli.model_files(config, model):
-            f.write_text("x")
-    big = cli.render_models_ini(config)
+    big = cli.render_models_ini(config)  # no files here: every preset all the same
+    assert "fit = on" in big  # the shared settings stay
     order = ["[qwen3.8-27b]", "[qwen3.6-35b]", "[qwen3.6-35b-8gb]"]
     assert [big.index(x) for x in order] == sorted(big.index(x) for x in order) and "reasoning-budget = 1024" in big
     assert big.count("load-on-startup = true") == 1 and "[qwen3.6-35b]\nload-on-startup = true" in big  # ours
+    for model in models.MODEL_FILES:
+        for f in cli.model_files(config, model):
+            f.write_text("x")
+    assert cli.render_models_ini(config) == big  # files don't change it
     machine.update(vram=12282, ram=15)  # a 12 GB card and 16 GB: not the 27B, though the household's 35B runs
     mid = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb"))
     assert "[qwen3.6-35b]" in mid and "[qwen3.8-27b]" not in mid
@@ -265,31 +274,48 @@ def test_every_model_has_a_preset_and_files_and_a_preset_only_when_its_files_are
     machine.update(vram=0, ram=64)  # on the CPU: by RAM
     cpu = cli.render_models_ini(dataclasses.replace(config, llm_model="qwen3.6-35b-8gb", models_device="cpu"))
     assert "[qwen3.6-35b]" in cpu and "[qwen3.8-27b]" in cpu
-    assert set(cli.MODEL_NEEDS) == set(MODELS) and tuple(MODELS) == cli.TIERS  # best first, as the app lists them
+    assert set(models.MODEL_NEEDS) == set(MODELS) and tuple(MODELS) == models.TIERS  # best first, as the app lists
+    assert cli.MODEL_FILES is models.MODEL_FILES and cli.file_ok is models.file_ok  # one copy, shared
 
 
 def test_models_download_gets_the_named_models_files(tmp_path, monkeypatch, capsys):
+    """`sha models download` uses the app's download code: resumable, checked, the shared vision file once."""
+    import hashlib
     from types import SimpleNamespace
 
-    from sha_local import cli
+    import httpx
+
+    from sha_local import cli, downloads, models
     from sha_local.config import Config
 
     config = Config(gateway_url="wss://g.example/v1/tunnel", gateway_pin="x", models_dir=tmp_path / "m")
     monkeypatch.setattr(cli.Config, "load", classmethod(lambda cls, path: config))
     monkeypatch.setattr(cli, "MODELS_INI", tmp_path / "models.ini")
     monkeypatch.setattr(cli, "machine", lambda: (16303, 125))
-    empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"  # the fake download's (no bytes)
-    monkeypatch.setattr(cli, "FILE_SHA256", dict.fromkeys(cli.FILE_SHA256, empty))
+    body = {name: name.encode() * 3 for name in models.FILE_SIZE}
+    monkeypatch.setattr(models, "FILE_SIZE", {k: len(v) for k, v in body.items()})
+    monkeypatch.setattr(downloads, "FILE_SIZE", models.FILE_SIZE)
+    for k, v in body.items():
+        monkeypatch.setitem(models.FILE_SHA256, k, hashlib.sha256(v).hexdigest())
     got: list[str] = []
-    monkeypatch.setattr(
-        cli.subprocess, "run", lambda cmd, check: (got.append(cmd[-1].rsplit("/", 1)[-1]), Path(cmd[5]).touch())
-    )
+
+    def serve(request):  # the vision files share a name in their URL: the whole address tells them apart
+        url = str(request.url)
+        got.append(url.rsplit("/", 1)[-1])
+        name = next(n for fs in models.MODEL_FILES.values() for n, u in fs.items() if u == url)
+        return httpx.Response(200, content=body[name])
+
+    real = downloads.new_client
+    monkeypatch.setattr(downloads, "new_client", lambda transport=None: real(httpx.MockTransport(serve)))
     cli.cmd_models(SimpleNamespace(action="download", model="qwen3.6-35b-8gb"))
     assert got == ["Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf", "mmproj-F16.gguf"]
-    assert "sha install" in capsys.readouterr().out  # the server offers it after that
+    assert "sha install" in capsys.readouterr().out  # no models.ini yet: the server offers it after that
+    cli.MODELS_INI.write_text(cli.render_models_ini(config))
     got.clear()
     cli.cmd_models(SimpleNamespace(action="download", model=None))  # the default model's: shares the vision file
-    assert got == ["Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"] and capsys.readouterr().out.count("have ") == 1
+    out = capsys.readouterr().out
+    assert got == ["Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf"] and out.count("have ") == 2 and "sha install" not in out
+    assert models.files_ready(config.models_dir, "qwen3.6-35b")
     with pytest.raises(SystemExit):
         cli.cmd_models(SimpleNamespace(action="download", model="nope"))
 
@@ -411,11 +437,11 @@ def test_a_model_file_counts_only_when_its_hash_is_the_releases(tmp_path, monkey
     remembered by a stamp, so doctor doesn't hash 23 GB every time, and a changed file is checked again."""
     import hashlib
 
-    from sha_local import cli
+    from sha_local import cli, models
 
     f = tmp_path / "m.gguf"
     f.write_bytes(b"the real model")
-    monkeypatch.setitem(cli.FILE_SHA256, "m.gguf", hashlib.sha256(b"the real model").hexdigest())
+    monkeypatch.setitem(models.FILE_SHA256, "m.gguf", hashlib.sha256(b"the real model").hexdigest())
     assert cli.file_ok(f) and (tmp_path / "m.gguf.sha256").exists()
     assert cli.file_ok(f)  # from the stamp
     f.write_bytes(b"a swapped model!")

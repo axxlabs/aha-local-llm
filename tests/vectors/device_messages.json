@@ -45,6 +45,10 @@
     "model_set": [
       "model"
     ],
+    "model_download": [
+      "model"
+    ],
+    "model_download_cancel": [],
     "browser_request": [],
     "browser_forget": [
       "site"
@@ -192,7 +196,8 @@
     ],
     "model": [
       "current",
-      "choices"
+      "choices",
+      "download?"
     ],
     "browser": [
       "sites"

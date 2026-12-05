@@ -570,7 +570,35 @@ class Channel:
             if self.agent is not None:
                 self._spawn(self.agent.warm())
         listing = await self.models.listing()
-        await (self.to_devices(r.account, listing) if setting else r.reply(listing))
+        await (self.to_household(listing) if setting else r.reply(listing))
+
+    async def _model_download(self, r: Request) -> None:
+        """Settings → Model → Download (SPEC §3.2): anyone in the household may start one; one at a time. Its
+        progress goes to every connected device with the `model` listing; the model in use never changes."""
+        downloads = self.models.downloads if self.models is not None else None
+        if downloads is None:
+            await r.reply({"t": "error", "code": "unknown_type"})
+            return
+        if r.msg.get("t") == "model_download":
+            model = clean_text(r.msg.get("model"), 64) or ""
+            if code := await downloads.start(model):
+                await r.reply({"t": "error", "code": code})
+                return
+            r.account.audit({"model_download": model, "via": "settings"})
+        elif model := await downloads.cancel():
+            r.account.audit({"model_download_cancel": model, "via": "settings"})
+            return  # cancel sent the listing
+        await self.to_household(await self.models.listing(fresh=False))
+
+    async def download_progress(self) -> None:
+        """The download moved on, finished or failed (downloads.Downloads): every connected device hears."""
+        if self.models is not None:
+            await self.to_household(await self.models.listing(fresh=False))
+
+    async def to_household(self, message: dict) -> None:
+        """To every connected device of everyone in the household (the model is the household's)."""
+        for account in self.accounts.all():
+            await self.to_devices(account, message)
 
     async def _trace(self, r: Request) -> None:
         """A message's ⋯ → Details (SPEC §3.8): what the model wrote, thought and called, with times."""
@@ -903,6 +931,8 @@ HANDLERS: dict[str, Callable[[Channel, Request], Awaitable[None]]] = {
     "history_clear": Channel._history_clear,
     "model_request": Channel._model,
     "model_set": Channel._model,
+    "model_download": Channel._model_download,
+    "model_download_cancel": Channel._model_download,
     "trace_request": Channel._trace,
     "memories_request": Channel._memories,
     "search": Channel._search,

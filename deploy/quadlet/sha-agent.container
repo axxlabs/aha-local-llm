@@ -1,4 +1,4 @@
-# The agent: the only container on both networks. Holds the data volume; no other host folders.
+# The agent: the only container on both networks. Holds the data volume, and the models folder to download into.
 [Unit]
 Description=sha agent
 Wants=sha-llm.service sha-browser.service
@@ -18,6 +18,8 @@ NoNewPrivileges=true
 ReadOnly=true
 Tmpfs=/tmp
 Volume=@DATA@:/data
+# Read-write: Settings → Model downloads a model here (SPEC §3.2, §3.6). The model server mounts it read-only.
+Volume=@MODELS@:/models
 Volume=@CONFIG@:/config/config.toml:ro
 # The data key (SPEC §3.8.1): unsealed at boot by sha-key.service into memory, readable only by this account.
 Volume=@KEY_RUN@/data-key:/run/sha/data-key:ro
@@ -27,6 +29,9 @@ PodmanArgs=--memory=2g --pids-limit=256
 # whose code didn't change, and its stamp with it (seen 2026-12-01: two installs later it still named an older commit).
 Environment=SHA_BUILD=@BUILD@
 Environment=SHA_RELEASE=@RELEASE@
+# This machine's card (MiB) and RAM (GiB), for which models it may download (SPEC §3.2).
+Environment=SHA_VRAM=@VRAM@
+Environment=SHA_RAM=@RAM@
 
 [Service]
 Restart=on-failure
